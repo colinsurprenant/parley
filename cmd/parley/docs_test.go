@@ -32,7 +32,7 @@ func TestDocsNameTheOpenCodeVersionLastVerified(t *testing.T) {
 }
 
 // installLineDocs are the documents that give the line which installs parley.
-var installLineDocs = []string{"docs/table.md"}
+var installLineDocs = []string{"README.md", "contrib/ergo/README.md", "docs/table.md"}
 
 // TestDocsGiveTheInstallLineAsDoctorDoes: wherever the docs give the line that
 // installs parley, ergo and the skills, it is doctor.InstallLine, the line
