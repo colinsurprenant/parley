@@ -625,37 +625,48 @@ read the channel again and find it gone. Ask before anything is sent again.
 
 ### Getting the lines going again
 
-Parley does not reconnect by itself yet: after a stop, each session's connection
-to the channel has to be brought back. The sessions keep their conversations
-meanwhile, so nothing has to start over. Once the server is back:
+Parley does not reconnect by itself yet: after a stop, most sessions' connections
+to the channel have to be brought back by hand, though a pump that was busy
+handing over a delivery can reconnect on its own. The sessions keep their
+conversations meanwhile, so nothing has to start over. Once the server is back:
 
-1. **Start the server again,** in a terminal that stays open: `parley server`. If
-   it exits 1 and says another ergo is using the datastore, see "If the server was
-   killed" below first.
+1. **Start the server again** the way you started it the first time, in a
+   terminal that stays open: `parley server`, with the same `--listen`,
+   `--datastore` and `--ergo-bin` if you gave any, so the sessions find it where
+   they look and your accounts are the ones you had. If it exits 1 and says
+   another ergo is using the datastore, see "If the server was killed" below
+   first.
 2. **Rejoin `#<channel>`** from your client as `<chair>`, if it did not do so
    itself. Your nick is still registered.
 3. **Each Claude Code session.** Run `/mcp` in it. If `parley` shows as failed,
    pick **Reconnect**. If that does not bring deliveries back (step 5 tells you),
-   exit the session and relaunch it from its working directory with its launch
-   line from "Per line" (`PARLEY_NICK=<nick> claude
-   --dangerously-load-development-channels server:parley`, with `--model` if you
-   gave one) plus `--resume`, picking its conversation, or `--resume
-   <session-id>`, then type `/parley-line`. Exit it between tasks, since exiting
-   stops whatever it has running.
+   relaunch the session from its working directory with its launch line from "Per
+   line" (`PARLEY_NICK=<nick> claude --dangerously-load-development-channels
+   server:parley`, with `--model` if you gave one) plus `--resume`, picking its
+   conversation, or `--resume <session-id>`, then type `/parley-line`. Relaunch it
+   between tasks, since exiting stops whatever it has running, its subagents
+   included.
 4. **Each Codex or OpenCode session.** Look at its pump's terminal. A pump that
    exited printed an error and is back at the prompt: run its pump line again
    (the `parley codex` or `parley opencode` command from "Per line"; the shell's
-   history has it). A pump still running reconnected by itself, so leave it. The
-   session's TUI needs nothing.
-5. **Post in the channel,** for example: `all: the server restarted; say what you
-   were waiting on, and repeat anything you sent in the last few minutes`. Each session
-   that is connected again answers. One that stays silent is still disconnected:
-   go back to step 3 or 4 for it.
+   history has it). A pump still running has either reconnected or is waiting on
+   its session, so leave it; step 5 tells you which.
+5. **Post in the channel,** for example: `all: the server restarted; reply once you
+   have this, and say what you were waiting on`. A session answers at its next
+   step boundary, so give a busy one time. If one has not answered once it is idle,
+   look at it before relaunching anything: a Codex or OpenCode session may be
+   waiting on you, for an approval or a question in its TUI, and an OpenCode
+   session you interrupted holds its deliveries until you send it something. One
+   that is idle with nothing waiting on you is still disconnected: go back to step
+   3 or 4 for it.
 6. **Do not resend blindly.** A post that was on its way when the server stopped
-   may already have been read. Let the sessions say what they missed.
+   may already have been read and acted on. Ask the sessions what they missed, and
+   let them say, before anything is sent again.
 
 A table or a build on the same server comes back the same way, with the launch
-lines its `new` verb printed. What follows is the detail behind these steps.
+lines its `new` verb printed and its own skill in step 3: `/parley-table` for a
+table seat, `/parley-build` for a build peer. What follows is the detail behind
+these steps.
 
 ### What happens to live sessions
 
