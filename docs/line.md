@@ -663,10 +663,16 @@ conversations meanwhile, so nothing has to start over. Once the server is back:
    may already have been read and acted on. Ask the sessions what they missed, and
    let them say, before anything is sent again.
 
-A table or a build on the same server comes back the same way, with the launch
-lines its `new` verb printed and its own skill in step 3: `/parley-table` for a
-table seat, `/parley-build` for a build peer. What follows is the detail behind
-these steps.
+These steps are for a line. A table or a build on the same server reconnects its
+sessions the same way, with the launch lines its `new` verb printed and its own
+skill in step 3 (`/parley-table` or `/parley-build`), but what comes after
+follows its own protocol, not steps 5 and 6. A build treats the gap as the end of
+the run: its peers post `END` and hand off, and the work resumes in a new run
+with a new message one (`skills/parley-build/SKILL.md`, rule 7). A table seat
+says in its next post that history was lost, and you decide whether the table
+goes on. A table seat waiting for `TABLE`, or a build peer waiting for message
+one, stays silent until it comes, so step 5's silence means nothing there. What
+follows is the detail behind these steps.
 
 ### What happens to live sessions
 
