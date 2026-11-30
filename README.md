@@ -57,8 +57,8 @@ How it works:
 
 ## Requirements
 
-- **Go** 1.25 or newer, only to build from a checkout; the install line below
-  needs none.
+- **Go** 1.25 or newer, only to build from source (a checkout or `go install`);
+  the install line below needs none.
 - **ergo**, the IRC server `parley server` runs, at the version `parley doctor`
   names as last verified or a newer release of the same major version. The
   install line puts it in place, and `contrib/ergo/README.md` says how to install
@@ -113,8 +113,9 @@ less install.sh
 sh install.sh
 ```
 
-The script downloads the archives of one release, checks each against a checksum
-it carries, and installs nothing until every one matches. It puts `parley` and
+The script downloads parley's archive from one parley release and, when it needs
+ergo, ergo's archive from ergo's own release, checks each against a checksum it
+carries, and installs nothing until every one matches. It puts `parley` and
 `ergo` (the version `contrib/ergo/README.md` names) in `~/.local/bin`, and the
 skills in `~/.local/share/parley/skills`, where `~/.claude/skills` and
 `~/.agents/skills` link to them. Then it runs `parley doctor` for the harnesses it
@@ -122,16 +123,20 @@ finds, and prints the line to add to your shell's startup file if `~/.local/bin`
 is not on your `PATH`. It uses no sudo, edits no startup file, starts no server
 and stops no process.
 
-It never replaces what it did not place. A symlink where `parley` goes, a
-`parley` that is not parley, or a skills directory that is not its own stops it
+Apart from a parley binary already at `~/.local/bin/parley`, which it replaces
+(that is how it upgrades, and a parley you built yourself there is replaced too),
+it never replaces what it did not place. A symlink where `parley` goes, a file
+there that is not parley, or a skills directory that is not its own stops it
 before anything is installed. An `ergo` that your `PATH` finds first in an
-absolute directory, or a file already at `~/.local/bin/ergo`, is left as it is and
-the rest goes on. One found first through a relative directory of `PATH` is one
-parley cannot use, so the script installs its own, unless a file is already at
-`~/.local/bin/ergo`. A skill link that is not its own makes it exit 1 once
-everything else is installed, and says what to remove. Running the line again
-moves parley and the skills to the latest release, and says what it left alone;
-sessions that are running keep the old `parley` until they are restarted.
+absolute directory, or a regular file already at `~/.local/bin/ergo`, is left as
+it is and the rest goes on. One found first through a relative directory of
+`PATH` is one parley cannot use, so the script installs its own, unless a regular
+file is already at `~/.local/bin/ergo`. With no usable `ergo` on your `PATH`, a
+symlink or a directory at `~/.local/bin/ergo` stops it. A skill link that is not
+its own makes it exit 1 once everything else is installed, and says what to
+remove. Running the line again moves parley and the skills to the latest release,
+and says what it left alone. Sessions that are running keep the old `parley` until
+they are restarted, but their replies (`parley send`) use the new one at once.
 
 To build from a checkout instead:
 
@@ -146,8 +151,10 @@ bin/parley doctor
 Put `bin/parley` on the `PATH` your terminals start with. `skills/install.sh`
 links the three protocol skills, `parley-build`, `parley-table` and
 `parley-line`, into `~/.claude/skills` and `~/.agents/skills`. They are
-symlinks into the checkout, so keep it, and the install line will not replace
-them: run the checkout's `skills/install.sh --uninstall` first. `parley doctor`
+symlinks into the checkout, so keep it. The install line will not replace them,
+and this script will not replace the install line's: to move from one to the
+other, first run `skills/install.sh --uninstall` from the one in place, the
+checkout's or `~/.local/share/parley/skills/install.sh`. `parley doctor`
 checks ergo, the harnesses, the server and those links against the versions on
 your machine and says what to fix. On this first run it warns that nothing
 answers at `127.0.0.1:6667`. That is expected until `parley server` is running,

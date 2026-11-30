@@ -16,10 +16,11 @@ The install line of the README installs this ergo along with parley and the
 skills, from the same script: it downloads the archive for your platform,
 checks it against the release's published checksum and puts `ergo` in
 `~/.local/bin`, unless your `PATH` finds an `ergo` first in an absolute directory
-or a file is already at `~/.local/bin/ergo`, in which case it leaves that one
-alone. An `ergo` found first through a relative directory of `PATH` is one parley
-cannot use, so it installs its own, unless a file is already at
-`~/.local/bin/ergo`. It runs a script, so to read it first save it with
+or a regular file is already at `~/.local/bin/ergo`, in which case it leaves that
+one alone. An `ergo` found first through a relative directory of `PATH` is one
+parley cannot use, so it installs its own, unless a regular file is already at
+`~/.local/bin/ergo`. With no usable `ergo` on your `PATH`, a symlink or a
+directory at `~/.local/bin/ergo` stops it before anything is installed. It runs a script, so to read it first save it with
 `curl -fsSLo install.sh` and the address in the README, read it, and run
 `sh install.sh`:
 
