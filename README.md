@@ -57,10 +57,12 @@ How it works:
 
 ## Requirements
 
-- **Go** 1.25 or newer, to build it.
+- **Go** 1.25 or newer, only to build from a checkout; the install line below
+  needs none.
 - **ergo**, the IRC server `parley server` runs, at the version `parley doctor`
-  names as last verified or a newer release of the same major version.
-  `contrib/ergo/README.md` installs it.
+  names as last verified or a newer release of the same major version. The
+  install line puts it in place, and `contrib/ergo/README.md` says how to install
+  it by hand.
 - **Claude Code**, **Codex CLI** and/or **OpenCode**, at the versions `parley
   doctor` names as last verified or a newer release of the same major version.
   `doctor` reports a newer release as ok and names both versions. An older
@@ -113,22 +115,23 @@ sh install.sh
 
 The script downloads the archives of one release, checks each against a checksum
 it carries, and installs nothing until every one matches. It puts `parley` and
-`ergo` (the version `contrib/ergo/README.md` names) in `~/.local/bin`, leaving
-alone an `ergo` that your `PATH` finds first in an absolute directory, and the
-skills in `~/.local/share/parley/skills`, where
-`~/.claude/skills` and `~/.agents/skills` link to them. Then it runs `parley
-doctor` for the harnesses it finds, and prints the line to add to your shell's
-startup file if `~/.local/bin` is not on your `PATH`. It uses no sudo, edits no
-startup file, starts no server and stops no process. It never replaces what it
-did not place. A symlink where `parley` goes, a `parley` that is not parley, or
-a skills directory that is not its own stops it before anything is installed. An
-`ergo` that your `PATH` finds first in an absolute directory, or already a file
-at `~/.local/bin/ergo`, is left as it is and the rest goes on; one found first
-through a relative directory of `PATH` is one parley cannot use, so it installs
-its own, unless a file is already at `~/.local/bin/ergo`. A skill link that is not its own makes it exit 1
-once everything else is installed, and says what to remove. Running the line
-again moves parley and the skills to the latest release, and says what it left
-alone; sessions that are running keep the old `parley` until they are restarted.
+`ergo` (the version `contrib/ergo/README.md` names) in `~/.local/bin`, and the
+skills in `~/.local/share/parley/skills`, where `~/.claude/skills` and
+`~/.agents/skills` link to them. Then it runs `parley doctor` for the harnesses it
+finds, and prints the line to add to your shell's startup file if `~/.local/bin`
+is not on your `PATH`. It uses no sudo, edits no startup file, starts no server
+and stops no process.
+
+It never replaces what it did not place. A symlink where `parley` goes, a
+`parley` that is not parley, or a skills directory that is not its own stops it
+before anything is installed. An `ergo` that your `PATH` finds first in an
+absolute directory, or a file already at `~/.local/bin/ergo`, is left as it is and
+the rest goes on. One found first through a relative directory of `PATH` is one
+parley cannot use, so the script installs its own, unless a file is already at
+`~/.local/bin/ergo`. A skill link that is not its own makes it exit 1 once
+everything else is installed, and says what to remove. Running the line again
+moves parley and the skills to the latest release, and says what it left alone;
+sessions that are running keep the old `parley` until they are restarted.
 
 To build from a checkout instead:
 
