@@ -12,7 +12,24 @@ machine, each table, build and line on a channel of its own.
 
 ## Install
 
-There is no brew formula. Take the release archive for your platform from
+The install line of the README installs this ergo along with parley and the
+skills, from the same script: it downloads the archive for your platform,
+checks it against the release's published checksum and puts `ergo` in
+`~/.local/bin`, unless your `PATH` finds an `ergo` first in an absolute directory
+or a regular file is already at `~/.local/bin/ergo`, in which case it leaves that
+one alone. An `ergo` found first through a relative directory of `PATH` is one
+parley cannot use, so it installs its own, unless a regular file is already at
+`~/.local/bin/ergo`. With no usable `ergo` on your `PATH`, a symlink or a
+directory at `~/.local/bin/ergo` stops it before anything is installed. It runs a script, so to read it first save it with
+`curl -fsSLo install.sh` and the address in the README, read it, and run
+`sh install.sh`:
+
+```
+curl -fsSL https://github.com/colinsurprenant/parley/releases/latest/download/install.sh | sh
+```
+
+To install ergo by hand, or on another machine: there is no brew formula. Take
+the release archive for your platform from
 <https://github.com/ergochat/ergo/releases>, at v2.19.1, the version this
 configuration was written for. The archives are named
 `ergo-2.19.1-<os>-<arch>.tar.gz`, for example `linux-x86_64`, `linux-arm64`,
@@ -57,7 +74,7 @@ same directory, by absolute path. Run from anywhere, it:
   as it is, and the accounts in it carry over, so a datastore you made by hand
   and ran `ergo` from keeps working;
 - finds `ergo` on `PATH`, or at `--ergo-bin`; a missing one exits 2 with a
-  pointer to this file.
+  pointer to the install line and to this file.
 
 ergo writes `ergo.db` (the accounts) and `ircd.lock` into the datastore
 directory, and creates the database on first run. It holds an exclusive lock on
