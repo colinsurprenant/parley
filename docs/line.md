@@ -623,6 +623,57 @@ something. A post that a session has not received yet may or may not reach it
 after a restart: a pump may still hand over one it had already collected, or may
 read the channel again and find it gone. Ask before anything is sent again.
 
+### Getting the lines going again
+
+Parley does not reconnect by itself yet: after a stop, most sessions' connections
+to the channel have to be brought back by hand, though a pump that was busy
+handing over a delivery can reconnect on its own. The sessions keep their
+conversations meanwhile, so nothing has to start over. Once the server is back:
+
+1. **Start the server again** the way you started it the first time, in a
+   terminal that stays open: `parley server`, with the same `--listen`,
+   `--datastore` and `--ergo-bin` if you gave any, so the sessions find it where
+   they look and your accounts are the ones you had. If it exits 1 and says
+   another ergo is using the datastore, see "If the server was killed" below
+   first.
+2. **Rejoin `#<channel>`** from your client as `<chair>`, if it did not do so
+   itself. Your nick is still registered.
+3. **Each Claude Code session.** Run `/mcp` in it. If `parley` shows as failed,
+   pick **Reconnect**. If that does not bring deliveries back (step 5 tells you),
+   relaunch the session from its working directory with its launch line from "Per
+   line" (`PARLEY_NICK=<nick> claude --dangerously-load-development-channels
+   server:parley`, with `--model` if you gave one) plus `--resume`, picking its
+   conversation, or `--resume <session-id>`, then type `/parley-line`. Relaunch it
+   between tasks, since exiting stops whatever it has running, its subagents
+   included.
+4. **Each Codex or OpenCode session.** Look at its pump's terminal. A pump that
+   exited printed an error and is back at the prompt: run its pump line again
+   (the `parley codex` or `parley opencode` command from "Per line"; the shell's
+   history has it). A pump still running has either reconnected or is waiting on
+   its session, so leave it; step 5 tells you which.
+5. **Post in the channel,** for example: `all: the server restarted; reply once you
+   have this, and say what you were waiting on`. A session answers at its next
+   step boundary, so give a busy one time. If one has not answered once it is idle,
+   look at it before relaunching anything: a Codex or OpenCode session may be
+   waiting on you, for an approval or a question in its TUI, and an OpenCode
+   session you interrupted holds its deliveries until you send it something. One
+   that is idle with nothing waiting on you is still disconnected: go back to step
+   3 or 4 for it.
+6. **Do not resend blindly.** A post that was on its way when the server stopped
+   may already have been read and acted on. Ask the sessions what they missed, and
+   let them say, before anything is sent again.
+
+These steps are for a line. A table or a build on the same server reconnects its
+sessions the same way, with the launch lines its `new` verb printed and its own
+skill in step 3 (`/parley-table` or `/parley-build`), but what comes after
+follows its own protocol, not steps 5 and 6. A build treats the gap as the end of
+the run: its peers post `END` and hand off, and the work resumes in a new run
+with a new message one (`skills/parley-build/SKILL.md`, rule 7). A table seat
+says in its next post that history was lost, and you decide whether the table
+goes on. A table seat waiting for `TABLE`, or a build peer waiting for message
+one, stays silent until it comes, so step 5's silence means nothing there. What
+follows is the detail behind these steps.
+
 ### What happens to live sessions
 
 A stop ends every connection at once. A parley process re-dials a dead connection
@@ -635,11 +686,10 @@ way, with their conversations, and hear nothing until their process is connected
 again:
 
 - **A Claude Code session.** Its `parley channel` process normally exits, and
-  Claude Code marks the server as failed in `/mcp`. Start `parley server` first, then pick
-  **Reconnect** for `parley` in `/mcp`, and check with a post that deliveries
-  arrive: that last part is not verified. The sure way is to exit the session and
-  relaunch it with its launch line plus `--resume <session-id>`, which keeps the
-  conversation, then type `/parley-line`.
+  Claude Code marks the server as failed in `/mcp`. **Reconnect** there is Claude
+  Code's documented way to start an MCP server again; that it brings parley's
+  deliveries back has not been verified, which is why step 5 checks. Relaunching
+  with `--resume` is the sure way, and keeps the conversation.
 - **A Codex or OpenCode session.** Its pump (`parley codex`, `parley opencode`)
   exits with an error, unless it reconnected. The TUI is not touched.
   Run the pump line again only if the pump has exited.
