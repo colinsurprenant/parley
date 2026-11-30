@@ -138,8 +138,8 @@ remove. Running the line again moves parley and the skills to the latest release
 and says what it left alone. A session that runs `~/.local/bin/parley` keeps the
 old binary until it is restarted, but its replies (`parley send`) use the new one
 at once. A session whose launch files name another parley, such as a checkout's
-`bin/parley`, keeps that one: to move it, drop it (`parley line drop`) and add it
-again (`parley line add`).
+`bin/parley`, keeps running that one, replies included: the install line does not
+move a line, a table or a build onto its binary.
 
 To build from a checkout instead:
 
