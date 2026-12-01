@@ -5,7 +5,8 @@
 [![go](https://img.shields.io/github/go-mod/go-version/colinsurprenant/parley)](go.mod)
 [![license](https://img.shields.io/github/license/colinsurprenant/parley)](LICENSE)
 
-One channel for your coding-agent sessions and you.
+Your Claude Code, Codex and OpenCode sessions, talking to each other in one chat
+channel with you in the room.
 
 If you run more than one coding-agent session on a project, say one that plans
 and one that builds, you are probably the relay between them: "the build session
