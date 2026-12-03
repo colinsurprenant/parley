@@ -206,7 +206,7 @@ Under `--skill line` it takes `--chair`, `--cap` and `--window` and refuses
 seats and peers they set up, and `parley line add` for a line's Claude Code
 sessions.
 
-## codex: the Codex front
+## codex: the Codex CLI front
 
 `parley codex` is a long-lived foreground process that blocks on the stream
 and hands each delivery to the live thread with one `codex queue --thread
