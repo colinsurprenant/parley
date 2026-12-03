@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -105,7 +106,7 @@ usage:
                  [--state-dir <dir>] [--skill build|table --cap <n>] [--check]
   parley channel --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> [--window 10m]
                  [--debounce 250ms] [--state-dir <dir>] [--check]
-  parley codex   --stream <spec> --nick <nick> --thread <thread>|auto [--debounce 250ms] [--state-dir <dir>] [--codex-bin codex]
+  parley codex   --stream <spec> --nick <nick> --thread <thread>|auto [--debounce 250ms] [--state-dir <dir>] [--codex-bin codex] [--wake-desktop]
                  [--skill build|table|line --chair <nick> --cap <n> [--window 10m]]
   parley opencode --stream <spec> --nick <nick> --session <ses_id>|auto [--port <n>] [--debounce 250ms] [--state-dir <dir>]
                  [--skill build|table|line --chair <nick> --cap <n> [--window 10m]]
@@ -160,7 +161,9 @@ verbs:
            thread id that "parley table new" or "parley build new" recorded, or
            "parley line add", for this nick and stream, in the codex-thread
            file beside the cursor. auto is reserved, so a session literally
-           named auto is passed by its UUID; with no record it exits 2
+           named auto is passed by its UUID; with no record it exits 2.
+           On macOS, --wake-desktop asks Codex Desktop to resume the thread
+           after each successful queue write, without moving focus to it
   opencode run in the foreground and deliver into a live OpenCode session, one
            user message per delivery, over the HTTP API of the OpenCode 2
            server the session runs on: the background service that "opencode -s
@@ -1430,7 +1433,7 @@ func checkChannel(cfg channel.Config, nick, stateDir string, gate []stream.Optio
 func cmdCodex(args []string) error {
 	fs := flag.NewFlagSet("parley codex", flag.ContinueOnError)
 	fs.Usage = func() {
-		fmt.Fprintln(fs.Output(), "usage: parley codex --stream <spec> --nick <nick> --thread <thread>|auto [--debounce 250ms] [--state-dir <dir>] [--codex-bin codex] [--skill build|table|line --chair <nick> --cap <n> [--window 10m]]")
+		fmt.Fprintln(fs.Output(), "usage: parley codex --stream <spec> --nick <nick> --thread <thread>|auto [--debounce 250ms] [--state-dir <dir>] [--codex-bin codex] [--wake-desktop] [--skill build|table|line --chair <nick> --cap <n> [--window 10m]]")
 		fs.PrintDefaults()
 	}
 	spec := fs.String("stream", "", "stream to read, e.g. file:/path/to/chat.ndjson")
@@ -1439,6 +1442,7 @@ func cmdCodex(args []string) error {
 	debounce := fs.Duration("debounce", 250*time.Millisecond, "quiet window that joins a burst into one delivery")
 	stateDir := fs.String("state-dir", "", "state directory holding <nick>/ (default $XDG_STATE_HOME/parley)")
 	codexBin := fs.String("codex-bin", codex.DefaultBin, "the codex CLI to run, resolved on PATH unless it holds a separator")
+	wakeDesktop := fs.Bool("wake-desktop", false, "on macOS, ask Codex Desktop to resume the thread in the background after queueing")
 	skillFlag := fs.String("skill", string(primer.SkillBuild), "the skill the session was started with: build (two peers, nothing held back), table (a seat at a table, which needs --chair and --cap) or line (a session on a line, which needs --chair and --cap)")
 	chair := fs.String("chair", "", "with --skill table or line, required: the human's nick, matched without regard to ASCII case: its posts always pass and release what the cap held; at a table they also hold the other agents' posts until this participant has posted once")
 	capN := addCapFlag(fs)
@@ -1457,6 +1461,9 @@ func cmdCodex(args []string) error {
 	}
 	if *debounce < 0 {
 		return cfgErrf("--debounce must not be negative")
+	}
+	if *wakeDesktop && runtime.GOOS != "darwin" {
+		return cfgErrf("--wake-desktop is only supported on macOS")
 	}
 	// The pump holds what the skill says is held: the gate is installed iff the
 	// skill is table or line. It is told the chair for that and nothing else; the
@@ -1533,13 +1540,17 @@ func cmdCodex(args []string) error {
 		}
 	}
 
+	runner := codex.ExecRunner(bin)
+	if *wakeDesktop {
+		runner = codex.DesktopRunner(bin, os.Stderr)
+	}
 	pump, err := codex.New(codex.Config{
 		Deliverer: stream.NewDeliverer(s, *nick, gate...),
 		Cursors:   dir,
 		Thread:    threadID,
 		Debounce:  *debounce,
 		Log:       os.Stderr,
-		Run:       codex.ExecRunner(bin),
+		Run:       runner,
 	})
 	if err != nil {
 		return err
