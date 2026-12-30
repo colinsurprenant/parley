@@ -8,7 +8,7 @@ import (
 
 // AntigravityVerified is the agy the Antigravity front was last verified against.
 // agy updates itself, so a machine is soon past it.
-const AntigravityVerified = "1.6.5"
+const AntigravityVerified = "1.6.6"
 
 // AntigravityVerifiedNote says so, in the words every surface that says it uses.
 const AntigravityVerifiedNote = "last verified against Antigravity CLI " + AntigravityVerified + " on a live model"

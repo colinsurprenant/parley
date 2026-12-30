@@ -20,8 +20,8 @@ func newAgyLineBench(t *testing.T) (*lineBench, string) {
 		t.Fatal(err)
 	}
 	calls := filepath.Join(b.root, "agy-calls")
-	script := "#!/bin/sh\ncase \"$*\" in\n--version) echo 1.6.5 ;;\n--help) cat '" + testdata + "/agy-1.6.5.help' ;;\n" +
-		"\"agentapi send-message --help\") cat '" + testdata + "/agy-1.6.5-send-message.help' ;;\n" +
+	script := "#!/bin/sh\ncase \"$*\" in\n--version) echo 1.6.6 ;;\n--help) cat '" + testdata + "/agy-1.6.6.help' ;;\n" +
+		"\"agentapi send-message --help\") cat '" + testdata + "/agy-1.6.6-send-message.help' ;;\n" +
 		"*) for a in \"$@\"; do printf '%s\\0' \"$a\"; done >> '" + calls + "' ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(filepath.Dir(b.db.opencode), "agy"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)

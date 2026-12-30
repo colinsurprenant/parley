@@ -48,7 +48,7 @@ sessions, on OpenCode 2: install it with `brew install opencode` (Homebrew core)
 it. Parley was last verified against OpenCode 2.1.0 on a live model; a newer 2.x is
 expected to work. A line takes Antigravity CLI sessions too: `agy` reads
 `~/.agents/skills`, and the skill is `/parley-line` there. Parley was last verified
-against Antigravity CLI 1.6.5 on a live model, on macOS.
+against Antigravity CLI 1.6.6 on a live model, on macOS.
 
 ## Per line
 
@@ -437,7 +437,9 @@ against Antigravity CLI 1.6.5 on a live model, on macOS.
    you send it something: a message would otherwise start what you stopped. It reads
    both from files of `agy`'s whose format is not documented, and refuses to start when
    it cannot read them. A message whose rendering is over 32 KiB arrives as a stub
-   that names it, and the full text stays in the stream for you to read.
+   that names it, and the full text stays in the stream for you to read. A `/rewind`
+   takes the messages that came after that point out of the session's memory, and they
+   are not delivered again: tell the session what it still needs of them.
 
    **In the Claude Code and Codex cases**, when the working directory is the top
    directory of a git repository, the command appends `/.mcp.json` or

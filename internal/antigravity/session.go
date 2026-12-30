@@ -211,7 +211,7 @@ func (l *Live) OnScreen() (bool, error) {
 	return false, syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 }
 
-// knownTypes and knownStatuses are all that 95 transcripts of agy 1.6.4 and 1.6.5
+// knownTypes and knownStatuses are all that 116 transcripts of agy 1.6.4 to 1.6.6
 // held.
 var (
 	knownTypes    = map[string]bool{"USER_INPUT": true, "SYSTEM_MESSAGE": true, "PLANNER_RESPONSE": true, "GENERIC": true, "CHECKPOINT": true}
@@ -238,9 +238,9 @@ func openRegular(path string) (*os.File, int64, error) {
 
 // TurnEnded reads the last record of the conversation's transcript. A turn that
 // ran to its end leaves the model's answer there, one that calls no tool, or the
-// record of a compaction. On agy 1.6.5 a turn interrupted while the model wrote
-// left the request it was answering, and one interrupted in a tool left that
-// tool's record, marked CANCELED. Like the presence file, the format is not
+// record of a compaction. A turn interrupted while the model wrote left the request
+// it was answering on agy 1.6.5, and the answer, marked CANCELED, on 1.6.6; one
+// interrupted in a tool left that tool's record, marked so, or the call of it. Like the presence file, the format is not
 // documented, and Check refuses to start when it cannot be read. A type or a
 // status that is not one of those agy writes today is an error, and not a turn
 // that did not end: taken for that, a renamed answer would hold every delivery for
@@ -270,7 +270,7 @@ func (l *Live) TurnEnded() (bool, error) {
 		return false, errors.New("its last record is not one parley knows how to read")
 	}
 	if !knownTypes[last.Type] || !knownStatuses[last.Status] {
-		return false, fmt.Errorf("its last record is a %q with the status %q, which this parley, written for agy 1.6.5, does not know", reason(last.Type), reason(last.Status))
+		return false, fmt.Errorf("its last record is a %q with the status %q, which this parley, written for agy 1.6.6, does not know", reason(last.Type), reason(last.Status))
 	}
 	switch last.Type {
 	case "PLANNER_RESPONSE":

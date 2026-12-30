@@ -74,7 +74,7 @@ How it works:
   installer at opencode.ai/install) has no API parley can speak to, and
   `doctor` fails it. Parley was last verified against OpenCode 2.1.0 on a live
   model; a newer 2.x is expected to work. Only a line takes Antigravity too.
-  Parley was last verified against Antigravity CLI 1.6.5 on a live model, on
+  Parley was last verified against Antigravity CLI 1.6.6 on a live model, on
   macOS, and reads two of its files whose format is not documented, so a newer
   `agy` can need a newer parley; the session's pump says so when it starts.
   Claude Code has prerequisites of its own for
