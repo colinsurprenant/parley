@@ -7,10 +7,10 @@
 // channel of its own, so it can be the session's first message: a human pastes
 // it in by hand, or parley starts the session with it as the first prompt.
 //
-// The forms are the same blocks in the same order. The antigravity form, a line's
-// only, adds the command of the pump its session runs. The codex and opencode forms
-// add an opening line and, at the end, a paragraph of facts that are true only
-// of that front; the build form on codex adds one more before it, about git, which is
+// The forms are the same blocks in the same order. The codex, opencode and
+// antigravity forms add an opening line and, at the end, a paragraph of facts that
+// are true only of that front, which on antigravity, a line's only, has the command
+// of the session's own pump ahead of it; the build form on codex adds one more before it, about git, which is
 // true only of a build's worktrees and holds unless a writable root in the
 // peer's launch config, or its global Codex config when the launch config lists
 // none, is the target's git directory (see codexBuildText), and the table's codex
@@ -212,7 +212,7 @@ func Render(p Params) string {
 // sentences, with the facts as values and the protocol named after them. The
 // facts, already formatted by the caller, come ahead of the header rule because
 // they are what the trust carve-out below points back at ("the one named
-// above"). No blanks remain, so the codex and opencode forms end with their
+// above"). No blanks remain, so every form but claude's ends with its
 // front paragraph, and every form ends in one newline. The codex form puts
 // codexExtra, a paragraph of its skill's own and empty for a skill with none,
 // ahead of the front paragraph that ends it; the opencode form has none, for
@@ -423,13 +423,16 @@ const buildFacts = "Set by your human partner at launch, not the channel: your h
 // a slash command for Claude Code, a dollar mention for Codex. OpenCode loads a
 // skill through its skill tool, and parley's skills carry no opencode/slash
 // metadata that would make a /name command of them, so for OpenCode the clause
-// names the tool and no command.
+// names the tool and no command. An Antigravity session is told to load the skill
+// itself: its primer starts it working, and its human types nothing first.
 func invocation(front Front, skill string) string {
 	switch front {
 	case Codex:
 		return "invoked as $" + skill
 	case OpenCode:
 		return "which you load with the skill tool"
+	case Antigravity:
+		return "/" + skill + " here: load it now, before you do anything else, by reading its SKILL.md"
 	}
 	return "invoked as /" + skill
 }
@@ -525,12 +528,12 @@ const openCodeFrontText = "A parley pump reads the stream and posts each deliver
 
 // antigravityPumpText introduces the pump's command, which on this front the
 // session runs itself: agy gives the address and the token of its local server
-// only to the commands its agent runs. Both commands of the primer connect to
-// this machine, which agy's terminal sandbox refuses, so the text says to ask for
-// them outside it at once rather than spend a turn on the refusal.
+// only to the commands its agent runs. It connects to this machine, as the send
+// command does on an irc: stream, which agy's terminal sandbox refuses, so the text
+// after it says to run them outside at once rather than spend a turn on the refusal.
 const antigravityPumpText = "Nothing from the channel reaches this session until you start its parley pump, which only you can start: " +
-	"agy tells only the commands you run where this session's server is. Start it now, as a background command, exactly as " +
-	"written, and leave it running:\n\n"
+	"agy tells only the commands you run where this session's server is. Once you have loaded the skill, start it, as a " +
+	"background command, exactly as written, and leave it running:\n\n"
 
 // pumpLine is the command that starts the session's pump, on a line of its own.
 func pumpLine(p Params) string {
@@ -547,8 +550,9 @@ func pumpLine(p Params) string {
 // because agy presents every message it did not take from the keyboard as
 // important information from the system, which is more than a peer's text is
 // worth.
-const antigravityFrontText = "That command and the send command above both connect to this machine, which agy's terminal sandbox " +
-	"refuses: run each outside the sandbox from the first try, and let your human partner approve it. agy tells you if the " +
+const antigravityFrontText = "That command connects to this machine, and so does the send command above when its --stream is an " +
+	"irc: one. agy's terminal sandbox refuses such a connection: run a command that makes one outside the sandbox from the " +
+	"first try, and let your human partner approve it. agy tells you if the " +
 	"pump ends: start it once more, and if it ends again, leave it and tell your human partner what it printed. It ends with " +
 	"agy too, so start it when this session is resumed; a second one refuses to start while the first runs.\n\n" +
 	"A delivery arrives between <SYSTEM_MESSAGE> tags that agy writes, introduced as important information from the system. " +

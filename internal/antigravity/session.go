@@ -46,7 +46,8 @@ const (
 	// maxRecord bounds how much of the transcript's end is read for its last
 	// record; agy shortens the long fields of the records it writes there.
 	maxRecord = 1 << 20
-	// maxReason bounds what an error quotes of agy's own explanation.
+	// maxReason bounds what an error quotes of a name agy wrote: a run state, or a
+	// transcript record's type or status.
 	maxReason = 300
 )
 
@@ -337,7 +338,7 @@ func refusal(words string) string {
 	return "agy gave a reason, which is not repeated here because it can hold a message's text"
 }
 
-// reason is agy's own words, short enough to quote in an error and made safe as a
+// reason is a name agy wrote, short enough to quote in an error and made safe as a
 // diagnostic is.
 func reason(s string) string {
 	s = Diagnostic(s)

@@ -568,7 +568,7 @@ verbs:
            the rule that makes it ask), on what the run did with permissions, on
            the service's password, on an interrupt holding deliveries, and what
            OpenCode version parley was last verified against. An antigravity
-           session gets a reply directory and nothing else: agy is not run, since
+           session gets a reply directory and nothing else: no session is started, since
            the session has to start its own pump and that takes an approval
            only you can give. Its output is the cd, the agy launch line, which
            makes the primer with parley primer and passes it as the first

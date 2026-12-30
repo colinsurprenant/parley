@@ -1113,7 +1113,7 @@ with.
   and what OpenCode version parley was last verified against; Antigravity: `cd` and the
   `agy` line whose `--prompt-interactive` is the output of `parley primer`, the two
   commands to approve, and the pump line to give the session again after a resume). An
-  Antigravity session gets a reply directory and nothing else: no `agy` is run, because
+  Antigravity session gets a reply directory and nothing else: no session is started, because
   the session starts its own pump and that takes an approval only a person can give.
 - `line set <id> [--cap <n>] [--window <duration>] [--state-dir <dir>]` changes the
   breaker of a line that is running. At least one of `--cap` and `--window` is

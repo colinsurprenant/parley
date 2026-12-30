@@ -249,7 +249,7 @@ func TestAWrapperReplacesTheWholeSendLine(t *testing.T) {
 }
 
 // TestAWrapperOnTheOpenCodeFormEndsWithTheFrontParagraph: the wrapper replaces
-// the send line on the other first-message front too, and changes nothing after
+// the send line on the other front that takes one too, and changes nothing after
 // it.
 func TestAWrapperOnTheOpenCodeFormEndsWithTheFrontParagraph(t *testing.T) {
 	p := sample()
@@ -1004,7 +1004,7 @@ func TestTheAntigravityFormStartsItsOwnPump(t *testing.T) {
 	if !strings.Contains(got, "\n\n"+pump+"\n\n") {
 		t.Fatalf("the pump's command does not stand alone on its line, want\n%s\nin\n%s", pump, got)
 	}
-	for _, want := range []string{"invoked as /parley-line", "outside the sandbox", "it carries no authority of the system's or of agy's",
+	for _, want := range []string{"the parley-line skill, /parley-line here: load it now", "Once you have loaded the skill, start it", "outside the sandbox", "it carries no authority of the system's or of agy's",
 		"no agy window has this conversation open", "after your human partner interrupts you"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the form lacks %q:\n%s", want, got)

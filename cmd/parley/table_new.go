@@ -479,7 +479,7 @@ func checkModel(flagName, raw, model string) error { return checkModelRunes(flag
 // format provider/model#variant"), and which line add passes on verbatim. The shape
 // is held to: a provider and a model either side of the first '/', both not empty,
 // and, if there is a '#', one only, with a variant after it that is not empty. The
-// '#' is allowed here and nowhere else: no Claude or Codex model id has one. Whatever
+// '#' is allowed here and nowhere else: no model id of another harness has one. Whatever
 // else a model is held to, the control characters, the leading '-', the length and
 // the rune set, it is held to as well, the variant included.
 func checkOpenCodeModel(flagName, raw, model string) error {

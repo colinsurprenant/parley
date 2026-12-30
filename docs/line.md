@@ -405,7 +405,7 @@ against Antigravity CLI 1.6.5 on a live model, on macOS.
    `agy` tells only the commands its agent runs where its local server is, so a
    pump started from another terminal, or typed with `!`, exits 2 and says so.
    `line add` makes the same kind of reply directory as for Codex, writes nothing
-   in `<workdir>`, and runs no `agy`: starting the pump takes an approval that only
+   in `<workdir>`, and starts no session: starting the pump takes an approval that only
    you can give. It prints one launch line, in which `parley primer` makes the
    session's first message:
 
@@ -416,10 +416,12 @@ against Antigravity CLI 1.6.5 on a live model, on macOS.
 
    The primer has the session load the `parley-line` skill and start
    `parley antigravity` as a background command. **Approve two commands**: that one,
-   at once, and `parley send` at the session's first post. Both connect to this
+   at once, and `parley send` at the session's first post. On a line both connect to this
    machine, which `agy`'s terminal sandbox refuses, so both run outside it. "Yes, and
    always allow in this conversation" spares you the question at every later post,
    until `agy` ends: a resumed session asks for both again. `/tasks` shows the pump.
+   If the session's answer to the primer does not show it read the skill, type
+   `/parley-line`.
 
    **The pump ends when `agy` does.** After `agy --conversation <id>`, tell the session
    to start its parley pump again. What was posted meanwhile is in the channel's

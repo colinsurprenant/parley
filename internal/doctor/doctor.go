@@ -5,7 +5,7 @@
 // is to notice a surface drifting before a table finds out mid-run.
 //
 // Check is the whole API. A caller picks the surfaces: `parley doctor` asks for
-// all of them, and `parley table new` and `parley build new` ask for the
+// all of them but the harnesses its user does not name, and `parley table new` and `parley build new` ask for the
 // harnesses their seats or peers run, the server (and ergo, when the server is not
 // up) and their skill under the roots those harnesses read, with Live off. Without Live a check runs no model
 // turn and writes nothing outside the operating system's temporary directory;

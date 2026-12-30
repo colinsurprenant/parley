@@ -74,7 +74,7 @@ func TestLineAntigravitySession(t *testing.T) {
 		t.Errorf("recorded as %+v", s)
 	}
 	wantTextInOrder(t, res.stdout, []string{"Session ops (antigravity) is added to line demo", "Wrote nothing in the working directory.",
-		"--prompt-interactive", "Approve two commands", "/tasks", "agy --conversation <id>", "last verified against Antigravity CLI"})
+		"--prompt-interactive", "Approve two commands", "/tasks", "type /parley-line", "agy --conversation <id>", "last verified against Antigravity CLI"})
 
 	cmds := printedCommands(res.stdout)
 	if len(cmds) != 4 {

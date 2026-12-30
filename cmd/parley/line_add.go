@@ -201,8 +201,8 @@ func planLineAdd(ctx context.Context, in lineAddInput) (*linePlan, error) {
 			return nil, cfgErrf("--model is empty: name a model, or leave the flag out")
 		}
 		// opencode run -m takes provider/model with an optional #variant; anything
-		// else would make the session and then fail its turn. Claude and Codex models
-		// never carry a '#'.
+		// else would make the session and then fail its turn. The models
+		// of the other harnesses never carry a '#'.
 		check := checkModel
 		if in.harness == harnessOpenCode {
 			check = checkOpenCodeModel
@@ -1106,7 +1106,7 @@ func (p *linePlan) antigravityRunbook(r *lineAddRun) string {
 	cmd("cd " + q(p.workdir))
 	cmd(fmt.Sprintf("%s%s --prompt-interactive \"$(%s)\"", antigravity.DefaultBin, model, made))
 	b.WriteString("\n2. Approve two commands when it asks: parley antigravity, its pump, at once, and parley send, at its first post. Both have to\n   run outside agy's terminal sandbox, which refuses connections to this machine. Yes, and always allow in this conversation,\n   spares you the question at each later post.\n")
-	b.WriteString("\n3. Check that /tasks shows the pump running.\n\n")
+	b.WriteString("\n3. Check that the session has loaded the parley-line skill, and that /tasks shows the pump running. If its answer to the\n   primer does not show it read the skill, type /parley-line.\n\n")
 	b.WriteString("Notes:\n")
 	b.WriteString("  The pump ends when agy does. After agy --conversation <id>, ask the session to start its parley pump again, as a background\n  command outside the terminal sandbox:\n\n")
 	cmd(antigravityPump(p.self, p.rec, p.nick, p.base))
