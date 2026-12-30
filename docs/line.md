@@ -434,12 +434,14 @@ against Antigravity CLI 1.6.6 on a live model, on macOS.
    `agy` window has the conversation open**, after `/clear`, `/detach` or a switch to
    another conversation, until you open it again with `/resume`: a message would
    otherwise wake it where you cannot see it. **After you interrupt the session**, until
-   you send it something: a message would otherwise start what you stopped. It reads
-   both from files of `agy`'s whose format is not documented, and refuses to start when
-   it cannot read them. A message whose rendering is over 32 KiB arrives as a stub
-   that names it, and the full text stays in the stream for you to read. A `/rewind`
-   takes the messages that came after that point out of the session's memory, and they
-   are not delivered again: tell the session what it still needs of them.
+   you send it something: a message would otherwise start what you stopped. The pump
+   looks just before it hands a message over, so one already on its way when you press
+   Esc or leave the conversation still goes in. What it looks at is in files of `agy`'s
+   whose format is not documented, and it refuses to start when it cannot read them. A
+   message whose rendering is over 32 KiB arrives as a stub that names it, and the full
+   text stays in the stream for you to read. A `/rewind` takes the messages that came
+   after that point out of the session's memory, and they are not delivered again: tell
+   the session what it still needs of them.
 
    **In the Claude Code and Codex cases**, when the working directory is the top
    directory of a git repository, the command appends `/.mcp.json` or

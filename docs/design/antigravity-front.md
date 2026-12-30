@@ -28,7 +28,7 @@ design, not enough to call it proven.
 | A command typed with `!` gets no address and no conversation id. A `SessionStart` hook and an MCP server get no address and no token | live |
 | Auto mode's sandbox refuses loopback connections, `parley send`'s included. Outside it, the pump and the first `parley send` each asked the human. After "always allow in this conversation", a second send did not ask | live |
 | A background command survives Esc and ends when a standalone session exits. When it ends by itself the session is told, with its exit code | live |
-| After `/clear`, the pump keeps running and the **old** conversation keeps waking and answering, with nothing on screen | live |
+| After `/clear`, the pump keeps running. Without a hold the **old** conversation keeps waking and answering, with nothing on screen | live |
 | `presence/<conversation>.lock`, in `agy`'s data directory, is flocked while a client has the conversation open. Held: on screen standalone, on screen again after `/resume`, attached to the shared server. Free: cleared away, detached | live, undocumented |
 | On the shared server (`agy --server`) delivery works. Without a hold it goes on after `/detach`, which is why the pump has one | live |
 | `GetConversation` reports `RUN_STATE_IDLE`, `_RUNNING` or `_CANCELLING` | doc, live |
