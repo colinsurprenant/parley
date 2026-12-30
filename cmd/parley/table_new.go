@@ -32,6 +32,8 @@ const (
 	harnessClaude   = "claude"
 	harnessCodex    = "codex"
 	harnessOpenCode = "opencode"
+	// harnessAntigravity is a line's only: tables and builds take no such session.
+	harnessAntigravity = "antigravity"
 
 	// seatTurnTimeout bounds one Codex seat's start: a primer is one short turn.
 	seatTurnTimeout = 5 * time.Minute
@@ -450,6 +452,8 @@ func parseMember(flagName, raw string) (*seatPlan, error) {
 	case harnessClaude, harnessCodex:
 	case harnessOpenCode:
 		return nil, cfgErrf("%s %q: OpenCode %ss are not supported yet: a line takes OpenCode sessions (parley line add --harness opencode), a table or a build does not; the harnesses here are claude and codex", flagName, raw, strings.TrimPrefix(flagName, "--"))
+	case harnessAntigravity:
+		return nil, cfgErrf("%s %q: Antigravity %ss are not supported yet: a line takes Antigravity sessions (parley line add --harness antigravity), a table or a build does not; the harnesses here are claude and codex", flagName, raw, strings.TrimPrefix(flagName, "--"))
 	default:
 		return nil, cfgErrf("%s %q: unknown harness %q: the harnesses are claude and codex", flagName, raw, harness)
 	}

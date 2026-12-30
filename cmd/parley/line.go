@@ -135,7 +135,7 @@ func lineUsage(w io.Writer) {
 
 const (
 	lineUsageNew  = "usage: parley line new <id> --chair <nick> [--cap 20] [--window 10m] [--server 127.0.0.1:6667] [--state-dir <dir>] [--codex-bin codex] [--opencode-bin opencode]"
-	lineUsageAdd  = "usage: parley line add <id> --nick <nick> --harness claude|codex|opencode [--model <model>] [--workdir <absolute dir>] [--state-dir <dir>]"
+	lineUsageAdd  = "usage: parley line add <id> --nick <nick> --harness claude|codex|opencode|antigravity [--model <model>] [--workdir <absolute dir>] [--state-dir <dir>]"
 	lineUsageSet  = "usage: parley line set <id> [--cap <n>] [--window 10m] [--state-dir <dir>]  (at least one of --cap and --window)"
 	lineUsageDrop = "usage: parley line drop <id> <nick> [--force] [--state-dir <dir>]"
 	lineUsageEnd  = "usage: parley line end <id> [--force] [--state-dir <dir>]"
@@ -246,10 +246,11 @@ type lineRecord struct {
 	Sessions    []lineSession `json:"sessions"`
 }
 
-// lineSession is one session of the line. Thread and ReplyDir are a Codex or an
-// OpenCode session's; Thread is the Codex thread's UUID or the OpenCode session's
-// id. Files is the one launch file of a Claude or Codex session, and empty for an
-// OpenCode session, which has none.
+// lineSession is one session of the line. Thread is the Codex thread's UUID or the
+// OpenCode session's id; the other two harnesses have none, an Antigravity
+// session's pump being told its conversation by agy. ReplyDir is every session's
+// but a Claude one's. Files is the one launch file of a Claude or Codex session,
+// and empty for the others, which have none.
 type lineSession struct {
 	Nick    string `json:"nick"`
 	Harness string `json:"harness"`
@@ -334,9 +335,9 @@ func sharingAmong(of []lineSession, harness, workdir string, skip int) []lineSes
 func sameDir(a, b string) bool { return resolveExisting(a) == resolveExisting(b) }
 
 // hasLaunchFile is whether a session of this harness has a launch file in its
-// working directory. An OpenCode session has none: nothing like .mcp.json or
-// .codex/config.toml is written for it, so there is no file for the verbs to
-// share, to prove by its digest, to exclude from git or to remove.
+// working directory. An OpenCode or an Antigravity session has none: nothing like
+// .mcp.json or .codex/config.toml is written for it, so there is no file for the
+// verbs to share, to prove by its digest, to exclude from git or to remove.
 func hasLaunchFile(harness string) bool { return harness == harnessClaude || harness == harnessCodex }
 
 // launchFileOf is the launch file a session of this harness has in workdir, and
@@ -501,9 +502,9 @@ func (s lineSession) check(r lineRecord) error {
 		return fmt.Errorf("nick %v", err)
 	}
 	switch s.Harness {
-	case harnessClaude, harnessCodex, harnessOpenCode:
+	case harnessClaude, harnessCodex, harnessOpenCode, harnessAntigravity:
 	default:
-		return fmt.Errorf("harness %q is none of claude, codex and opencode", s.Harness)
+		return fmt.Errorf("harness %q is none of claude, codex, opencode and antigravity", s.Harness)
 	}
 	if s.Model != "" {
 		check := checkModel
@@ -532,6 +533,10 @@ func (s lineSession) check(r lineRecord) error {
 		if !state.ValidThreadID(s.Thread) {
 			return fmt.Errorf("thread %q is not a Codex session's UUID", s.Thread)
 		}
+	case harnessAntigravity:
+		if s.Thread != "" {
+			return fmt.Errorf("an Antigravity session holds no thread, and this one has %q", s.Thread)
+		}
 	default:
 		if s.Thread != "" {
 			return fmt.Errorf("a Claude session holds no thread, and this one has %q", s.Thread)
@@ -544,7 +549,11 @@ func (s lineSession) check(r lineRecord) error {
 	}
 	if !hasLaunchFile(s.Harness) {
 		if len(s.Files) != 0 {
-			return fmt.Errorf("it lists %d launch files, and an OpenCode session has none", len(s.Files))
+			what := "an OpenCode"
+			if s.Harness == harnessAntigravity {
+				what = "an Antigravity"
+			}
+			return fmt.Errorf("it lists %d launch files, and %s session has none", len(s.Files), what)
 		}
 		return nil
 	}

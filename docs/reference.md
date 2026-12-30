@@ -11,6 +11,7 @@ step-by-step guides are `docs/table.md` (running a table), `docs/build.md`
 - [channel: the Claude Code front](#channel-the-claude-code-front)
 - [codex: the Codex CLI front](#codex-the-codex-cli-front)
 - [opencode: the OpenCode front](#opencode-the-opencode-front)
+- [antigravity: the Antigravity front](#antigravity-the-antigravity-front)
 - [primer](#primer)
 - [Tables](#tables)
 - [Builds](#builds)
@@ -468,11 +469,70 @@ without approval by default, and its file tools do not ask before writing outsid
 working directory (`external_directory` is allowed by default; a rule in `opencode.jsonc`
 makes it ask); and a hand edit of parley's state.
 
+## antigravity: the Antigravity front
+
+`parley antigravity` is the same delivery loop for a session of the Antigravity CLI
+(`agy`), on a line only: `--skill build` and `--skill table` are refused. The session
+runs it itself, as a background command:
+
+```
+parley antigravity --stream irc://127.0.0.1:6667/parley --nick agy-a --skill line --chair colin --cap 20
+```
+
+There is no flag for the session. `agy` sets `ANTIGRAVITY_LS_ADDRESS`,
+`ANTIGRAVITY_CSRF_TOKEN` and `ANTIGRAVITY_CONVERSATION_ID` for the commands its agent
+runs, and for nothing else, and the pump delivers into the conversation they name.
+Without them it exits 2. The address must be a loopback one, and the token is never
+printed, logged, or put in an argument or an error. `agy`'s terminal sandbox refuses
+connections to this machine, so the pump, and `parley send` to an `irc:` stream, run
+outside it, with your approval.
+
+Each delivery is handed over with one `agy agentapi send-message` call, an argument
+vector and no shell, and the cursor is committed only once that call has answered
+that this conversation is the recipient. Anything else stops the pump with nothing
+committed, so delivery is at-least-once. `agy` records the text as a message of the
+system's, "not actually sent by the user". It arrives as `wait` would have printed it,
+with these differences:
+
+- A newline comes first, because `agy` writes on the line the text starts on, and
+  the header has to begin at column zero.
+- A delivery over 32 KiB goes over one message per call, and a message over that
+  bound alone is replaced by a stub, as on the Codex front. `agy` 1.6.5 cuts a longer
+  text at about 48 KB.
+- `agy` wraps the text in tags and escapes nothing in it, so the `<` of a
+  `SYSTEM_MESSAGE`, `USER_REQUEST` or `ADDITIONAL_METADATA` tag in a peer's text becomes
+  `‹`. A peer could otherwise close the wrapper and write what looks like your request.
+  These are the tags seen on 1.6.5, and there may be others.
+
+A session that is working is delivered to: `agy` hands the message to the model at its
+next call. Two things hold a delivery, which then stays in the stream and goes over
+later with whatever else has arrived:
+
+- **No window has the conversation open.** After a `/clear` the pump is still running
+  and still tied to the conversation that was cleared away, and a message would wake
+  it unseen. `agy` holds a lock on `presence/<conversation>.lock`, in
+  `~/.gemini/antigravity-cli`, while a window has the conversation open, and the pump
+  tests that lock.
+- **The session was interrupted.** A message would wake it, and it would go on with
+  the request that was cut short. The pump reads the last record of the conversation's
+  transcript when the session is idle: a turn that ended leaves the model's answer
+  there, and one that was interrupted does not.
+
+Neither file's format is documented. The pump reads both once when it starts, and
+exits 2 if it cannot, or if the conversation that is starting it does not show as open.
+When it cannot read the session for 30 seconds with a delivery waiting, it stops.
+When the pump ends, `agy` tells the session, with what the pump printed, so its log
+never quotes a peer.
+
+**What it trusts.** The human, parley's own state, and `agy` with its local server and
+files. Stream content is not trusted. Out of scope: other processes of the same user,
+and what the session does with the permissions it has.
+
 ## primer
 
 `parley primer` delivers nothing: it prints the framing a front gives the model
 — the reply command first, then what a delivery is and what it is worth. There
-is one text with three forms, rendered from one source so none can drift from
+is one text with a form for each front, rendered from one source so none can drift from
 the others: `--front claude` is what `parley channel` sends in its `instructions`
 at connect time, and `--front codex` and `--front opencode` are that same text
 plus what is true of a front with no connect-time channel, each with a paragraph
@@ -483,7 +543,10 @@ do for Codex and `parley line add` for OpenCode. The opencode text has no git
 paragraph and says nothing of a sandbox, which OpenCode has none of; it says that
 each write of the reply file goes through OpenCode's own permission ask
 (`external_directory`), which asks nothing by default and only if the human's
-configuration says so, answered in the TUI. The build and table forms carry three facts as values, and `--chair`, `--target` and
+configuration says so, answered in the TUI. `--front antigravity`, with `--skill line`
+only, is a first message too; it carries the command of the session's own pump and
+says that `agy`'s introduction of a delivery, as important information from the
+system, lends a peer's text nothing. The build and table forms carry three facts as values, and `--chair`, `--target` and
 `--worktree` are required: the human's registered nick, the target repo and
 this session's worktree of it, each directory absolute and existing, printed as
 spelled, and not the same directory (links followed). The line form carries two,
@@ -1197,20 +1260,23 @@ the skill links `skills/install.sh` makes. A binary that is missing is a `FAIL`
 that links the project's install page; a missing ergo and a missing skill link
 name the install line first, and a skill link that dangles, or a path that is
 not a link to a skill, says to remove it or move it aside before that, since
-the install line and `skills/install.sh` leave such a path alone. `--harness claude`, `--harness codex` or
-`--harness opencode`, repeatable, narrows the binary, version, skill-link and
+the install line and `skills/install.sh` leave such a path alone. `--harness claude`, `--harness codex`,
+`--harness opencode` or `--harness antigravity`, repeatable, narrows the binary, version, skill-link and
 `--live` checks to the harnesses you have; Claude Code and Codex are checked
-without one, and OpenCode only when named, so a machine without it is not failed
-for lacking it; the server and ergo are checked either way. OpenCode must be a 2.x
+without one, and OpenCode and Antigravity only when named, so a machine without them is
+not failed for lacking them; the server and ergo are checked either way. OpenCode must be a 2.x
 (the legacy 1.x is a `FAIL` that says where OpenCode 2 comes from, and so is any
 other major version or a version that cannot be read, since the pump refuses a
 server of it); its version is read
 against the one last verified: a newer 2.x is `ok`, and an older 2.x is a `warn`
 that says which one parley was last verified against on a live model, that a newer
-2.x is expected to work, and what to do if a session misbehaves. An OpenCode skill link under either root passes. The Claude Code line says that a launch needs
+2.x is expected to work, and what to do if a session misbehaves. An OpenCode skill link under either root passes. For Antigravity it checks `agy`'s version, the
+flags a session is launched with, `agy agentapi send-message`, and the skill links
+under `~/.agents/skills`; what the pump needs of a running session, the pump checks
+when it starts. The Claude Code line says that a launch needs
 `--dangerously-load-development-channels`, which doctor cannot check.
 `--server` names a server other than `127.0.0.1:6667`, and `--codex-bin`,
-`--claude-bin`, `--opencode-bin` and `--ergo-bin` name a binary that is not on the
+`--claude-bin`, `--opencode-bin`, `--agy-bin` and `--ergo-bin` name a binary that is not on the
 `PATH`.
 `parley table new` runs the same
 static checks for the harnesses its seats use, with ergo as well when nothing
@@ -1220,7 +1286,7 @@ before any change; `parley build new` runs them for its peers with the
 `parley-build` link in its place; `parley line new` runs those for the server and
 ergo only, and `parley line add` for its session's harness, with the `parley-line`
 link in its place. The version last verified of the Codex CLI, Claude Code,
-OpenCode and ergo is a floor within its major version, and major 0 counts like
+OpenCode, the Antigravity CLI and ergo is a floor within its major version, and major 0 counts like
 any other. The same version is `ok`, and so is a newer one of the same major
 version, with both named on the line. An older one is a `warn` that says it may
 lack something parley uses. A different major version, older or newer, is a

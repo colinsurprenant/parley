@@ -15,6 +15,7 @@ package doctor
 import (
 	"context"
 	"fmt"
+	"github.com/colinsurprenant/parley/internal/antigravity"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,6 +88,7 @@ const (
 	DefaultCodexBin    = "codex"
 	DefaultClaudeBin   = "claude"
 	DefaultOpenCodeBin = "opencode"
+	DefaultAgyBin      = antigravity.DefaultBin
 	DefaultErgoBin     = "ergo"
 )
 
@@ -139,13 +141,13 @@ func Failed(rs []Result) bool {
 
 // Options picks the surfaces to check.
 type Options struct {
-	// Codex, Claude and OpenCode say which harnesses to check; each is its
-	// binary, its version against the verified one and, for Codex and OpenCode,
+	// Codex, Claude, OpenCode and Antigravity say which harnesses to check; each
+	// is its binary, its version against the verified one and, for all but Claude,
 	// every flag and subcommand parley uses.
-	Codex, Claude, OpenCode bool
-	// CodexBin, ClaudeBin and OpenCodeBin are the binaries as they are spelled
-	// and resolved on PATH; empty means the default name.
-	CodexBin, ClaudeBin, OpenCodeBin string
+	Codex, Claude, OpenCode, Antigravity bool
+	// CodexBin, ClaudeBin, OpenCodeBin and AgyBin are the binaries as they are
+	// spelled and resolved on PATH; empty means the default name.
+	CodexBin, ClaudeBin, OpenCodeBin, AgyBin string
 	// ErgoBin, when not empty, adds the check that ergo is installed.
 	ErgoBin string
 	// Server, when not empty, is the loopback host:port to ask for its IRC
@@ -176,7 +178,7 @@ type Options struct {
 }
 
 // Check runs the checks Options asks for and returns one Result per check, in
-// a stable order: codex, claude, opencode, ergo, the server, the skills, then
+// a stable order: codex, claude, opencode, antigravity, ergo, the server, the skills, then
 // what Live adds. A check that cannot run because its binary is missing is that
 // binary's failure, reported once.
 func Check(ctx context.Context, o Options) []Result {
@@ -192,6 +194,9 @@ func Check(ctx context.Context, o Options) []Result {
 	}
 	if o.OpenCode {
 		rs = append(rs, checkOpenCode(ctx, orDefault(o.OpenCodeBin, DefaultOpenCodeBin))...)
+	}
+	if o.Antigravity {
+		rs = append(rs, checkAntigravity(ctx, orDefault(o.AgyBin, DefaultAgyBin))...)
 	}
 	if o.ErgoBin != "" {
 		var er []Result

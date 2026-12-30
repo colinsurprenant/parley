@@ -121,8 +121,8 @@ usage:
   parley primer  --front antigravity --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> --reply-file <path>
                  [--window 10m] [--state-dir <dir>] [--command <spelling>]
   parley server  [--listen 127.0.0.1:6667] [--datastore <dir>] [--ergo-bin ergo]
-  parley doctor  [--harness claude|codex|opencode]... [--live] [--server 127.0.0.1:6667] [--codex-bin codex] [--claude-bin claude]
-                 [--opencode-bin opencode] [--ergo-bin ergo]
+  parley doctor  [--harness claude|codex|opencode|antigravity]... [--live] [--server 127.0.0.1:6667] [--codex-bin codex]
+                 [--claude-bin claude] [--opencode-bin opencode] [--agy-bin agy] [--ergo-bin ergo]
   parley table   new <id> --target <repo> --chair <nick> --rounds <n> --seat <nick>=<claude|codex>[:<model>] [--seat ...]
                  [--worktree <dir>] [--server 127.0.0.1:6667] [--state-dir <dir>] [--codex-bin codex]
   parley table   end <id> [--force] [--state-dir <dir>]
@@ -131,7 +131,8 @@ usage:
   parley build   end <id> [--force] [--state-dir <dir>]
   parley line    new <id> --chair <nick> [--cap 20] [--window 10m] [--server 127.0.0.1:6667] [--state-dir <dir>] [--codex-bin codex]
                  [--opencode-bin opencode]
-  parley line    add <id> --nick <nick> --harness claude|codex|opencode [--model <model>] [--workdir <absolute dir>] [--state-dir <dir>]
+  parley line    add <id> --nick <nick> --harness claude|codex|opencode|antigravity [--model <model>] [--workdir <absolute dir>]
+                 [--state-dir <dir>]
   parley line    set <id> [--cap <n>] [--window 10m] [--state-dir <dir>]
   parley line    drop <id> <nick> [--force] [--state-dir <dir>]
   parley line    end <id> [--force] [--state-dir <dir>]
@@ -282,14 +283,17 @@ verbs:
            every IRC capability parley requires, with PLAIN among the
            mechanisms if its sasl lists any (a server that is not up is a
            warn), and the skill links skills/install.sh makes. --harness
-           claude|codex|opencode, repeatable, narrows the binary, version,
+           claude|codex|opencode|antigravity, repeatable, narrows the binary, version,
            skill-link and --live checks to the harnesses you have, claude and
            codex without it; the server and ergo are checked either way.
            opencode is checked only when named: its version (a 2.x; any other
            major version, or a version it cannot read, is a FAIL, and any
            version other than 2 is told the way to OpenCode 2), the flags and
            subcommands of its commands that parley uses, and a skill link under
-           either root.
+           either root. antigravity too: agy's version, the flags a session is
+           launched with, agy agentapi send-message, and the skill links Codex
+           reads; what its pump needs of a running session, the pump checks
+           as it starts.
            A binary that is missing is a FAIL that links the project's install
            page; a version newer than the last verified one, of the same major
            version, is ok and the line names both; an older one is a warn that
@@ -562,7 +566,13 @@ verbs:
            check, notes that OpenCode allows external_directory by default (and
            the rule that makes it ask), on what the run did with permissions, on
            the service's password, on an interrupt holding deliveries, and what
-           OpenCode version parley was last verified against.
+           OpenCode version parley was last verified against. An antigravity
+           session gets a reply directory and nothing else: agy is not run, since
+           the session has to start its own pump and that takes an approval
+           only you can give. Its output is the cd, the agy launch line, which
+           makes the primer with parley primer and passes it as the first
+           message, the two commands to approve, and the pump line to give the
+           session again when you resume it.
            set <id> changes the breaker of a line that is running: --cap <n>,
            --window <duration>, or both, at least one, each held to what new holds
            it to (a cap of 0 or more, a window above zero), exit 2 and nothing

@@ -35,6 +35,9 @@ var (
 	claudeSkills   = skillReader{"Claude Code", [][]string{claudeSkillRoot}}
 	codexSkills    = skillReader{"Codex", [][]string{codexSkillRoot}}
 	openCodeSkills = skillReader{"OpenCode", skillRoots}
+	// agy 1.6.5 loaded parley-line from the root Codex reads; whether it reads the
+	// other one is not known.
+	antigravitySkills = skillReader{"Antigravity", [][]string{codexSkillRoot}}
 )
 
 // skillReaders are the readers of the harnesses o chooses, in the order the
@@ -49,6 +52,9 @@ func (o Options) skillReaders() []skillReader {
 	}
 	if o.OpenCode {
 		rs = append(rs, openCodeSkills)
+	}
+	if o.Antigravity {
+		rs = append(rs, antigravitySkills)
 	}
 	return rs
 }

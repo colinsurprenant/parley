@@ -1,7 +1,7 @@
 # An Antigravity front for a parley line
 
-Status: in progress, 2026-12-30. The pump (`parley antigravity`) and its primer are
-built and were checked live; `line add`, `doctor` and the user docs are not.
+Status: built, 2026-12-30: the pump (`parley antigravity`), its primer, the line verbs,
+`doctor` and the user docs. "Checks before it ships" lists what is still open.
 
 `parley antigravity` carries a line's messages into a live Antigravity CLI
 (`agy`) session, as `parley codex` and `parley opencode` do for theirs. This
@@ -101,12 +101,16 @@ are read only when there is something to deliver, so an idle pump does no pollin
 
 ### 4. `parley line add --harness antigravity`
 
-It writes the primer into the session's private reply directory and prints one
-launch line, which the human runs:
+It makes the session's private reply directory and prints one launch line, which the
+human runs:
 
 ```
-cd <workdir> && agy --prompt-interactive "$(cat '<reply-dir>/primer.md')"
+cd <workdir>
+agy --prompt-interactive "$(parley primer --front antigravity --skill line …)"
 ```
+
+The primer is made when that line runs, so no file holds one that `line set` could
+leave out of date.
 
 It starts no session itself, unlike the Codex and OpenCode paths: the pump needs an
 approval that only an interactive session can ask for. So it spends no quota and has
@@ -131,7 +135,7 @@ with the permissions the human gave it.
 
 `--harness antigravity` checks that `agy` is found, compares its version with the
 last verified one, and checks that `agentapi send-message` exists. `agy` updates
-itself, so a newer version is a warning and not a failure.
+itself, so a newer version of the same major version is ok, as for the others.
 
 ## Checks before it ships
 
