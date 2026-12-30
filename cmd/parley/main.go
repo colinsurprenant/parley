@@ -56,6 +56,8 @@ func run(args []string) int {
 		err = cmdCodex(args[1:])
 	case "opencode":
 		err = cmdOpencode(args[1:])
+	case "antigravity":
+		err = cmdAntigravity(args[1:])
 	case "primer":
 		err = cmdPrimer(args[1:])
 	case "server":
@@ -109,14 +111,18 @@ usage:
                  [--skill build|table|line --chair <nick> --cap <n> [--window 10m]]
   parley opencode --stream <spec> --nick <nick> --session <ses_id>|auto [--port <n>] [--debounce 250ms] [--state-dir <dir>]
                  [--skill build|table|line --chair <nick> --cap <n> [--window 10m]]
+  parley antigravity --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> [--window 10m] [--debounce 250ms]
+                 [--state-dir <dir>] [--agy-bin agy]
   parley primer  --front claude|codex|opencode --stream <spec> --nick <nick> --chair <nick> --target <dir> --worktree <dir>
                  [--reply-file <path>] [--state-dir <dir>] [--command <spelling>] [--reply-command <cmd>]
                  [--skill build|table]
   parley primer  --front claude|codex|opencode --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n>
                  [--window 10m] [--reply-file <path>] [--state-dir <dir>] [--command <spelling>] [--reply-command <cmd>]
+  parley primer  --front antigravity --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> --reply-file <path>
+                 [--window 10m] [--state-dir <dir>] [--command <spelling>]
   parley server  [--listen 127.0.0.1:6667] [--datastore <dir>] [--ergo-bin ergo]
-  parley doctor  [--harness claude|codex|opencode]... [--live] [--server 127.0.0.1:6667] [--codex-bin codex] [--claude-bin claude]
-                 [--opencode-bin opencode] [--ergo-bin ergo]
+  parley doctor  [--harness claude|codex|opencode|antigravity]... [--live] [--server 127.0.0.1:6667] [--codex-bin codex]
+                 [--claude-bin claude] [--opencode-bin opencode] [--agy-bin agy] [--ergo-bin ergo]
   parley table   new <id> --target <repo> --chair <nick> --rounds <n> --seat <nick>=<claude|codex>[:<model>] [--seat ...]
                  [--worktree <dir>] [--server 127.0.0.1:6667] [--state-dir <dir>] [--codex-bin codex]
   parley table   end <id> [--force] [--state-dir <dir>]
@@ -125,7 +131,8 @@ usage:
   parley build   end <id> [--force] [--state-dir <dir>]
   parley line    new <id> --chair <nick> [--cap 20] [--window 10m] [--server 127.0.0.1:6667] [--state-dir <dir>] [--codex-bin codex]
                  [--opencode-bin opencode]
-  parley line    add <id> --nick <nick> --harness claude|codex|opencode [--model <model>] [--workdir <absolute dir>] [--state-dir <dir>]
+  parley line    add <id> --nick <nick> --harness claude|codex|opencode|antigravity [--model <model>] [--workdir <absolute dir>]
+                 [--state-dir <dir>]
   parley line    set <id> [--cap <n>] [--window 10m] [--state-dir <dir>]
   parley line    drop <id> <nick> [--force] [--state-dir <dir>]
   parley line    end <id> [--force] [--state-dir <dir>]
@@ -210,6 +217,21 @@ verbs:
            26 letters or digits, as "opencode session list" shows), or auto: the
            id recorded for this nick and stream in the opencode-session file
            beside the cursor; with no record it exits 2
+  antigravity
+           run by an agy (Antigravity CLI) session's own agent, as a background
+           command outside agy's terminal sandbox, and deliver into that session
+           as agent messages, with "agy agentapi send-message". The session
+           is the one that ran it: agy gives the address and the token of its
+           local server only to the commands its agent runs, so there is no
+           flag for it, and a pump started from any other terminal exits 2. A
+           line only: --skill build and table are refused. The message is what
+           "parley wait" would print, after one newline, except that a message
+           over 32 KiB is replaced by a stub, its own header over a one-line
+           notice naming it, and that the "<" of a tag of agy's own in a peer's
+           text becomes "‹". A delivery reaches a working session at its next
+           step. It is held while no agy window has the conversation open, so a
+           /clear or a /detach leaves nothing acting unseen, and after an
+           interrupt until the session runs again
   primer   print the framing a front gives the model — the reply command first,
            then what a delivery is and what it is worth — for a front whose
            harness has none to hand over, so the text is the session's first
@@ -220,7 +242,8 @@ verbs:
            --front claude is what "parley channel" sends at connect time;
            --front codex and --front opencode add what is true of each of
            those fronts; OpenCode loads a skill with its skill tool, so its
-           text names the tool and no command.
+           text names the tool and no command. --front antigravity, with --skill
+           line only, adds the command of the pump its session runs itself.
            It opens nothing: no stream, no state directory, no lock, and no IRC
            account, and every value is printed as it was spelled. A live channel
            prints the canonical spec (irc: gains its '#', file: becomes
@@ -230,7 +253,7 @@ verbs:
            --reply-command <cmd> replaces the whole send line with a command of
            your own — a wrapper script holding the run's fixed arguments, where
            an approval rule has to name one command and no suffix; codex and
-           opencode only, the fronts whose text is a first message
+           opencode only
   server   run ergo, the per-machine IRC server every table, build and line
            shares, in the foreground: one per machine, each on a channel of its
            own. It renders the configuration built into parley into --datastore
@@ -261,14 +284,17 @@ verbs:
            every IRC capability parley requires, with PLAIN among the
            mechanisms if its sasl lists any (a server that is not up is a
            warn), and the skill links skills/install.sh makes. --harness
-           claude|codex|opencode, repeatable, narrows the binary, version,
+           claude|codex|opencode|antigravity, repeatable, narrows the binary, version,
            skill-link and --live checks to the harnesses you have, claude and
            codex without it; the server and ergo are checked either way.
            opencode is checked only when named: its version (a 2.x; any other
            major version, or a version it cannot read, is a FAIL, and any
            version other than 2 is told the way to OpenCode 2), the flags and
            subcommands of its commands that parley uses, and a skill link under
-           either root.
+           either root. antigravity too: agy's version, the flags a session is
+           launched with, agy agentapi send-message, and the skill links Codex
+           reads; what its pump needs of a running session, the pump checks
+           as it starts.
            A binary that is missing is a FAIL that links the project's install
            page; a version newer than the last verified one, of the same major
            version, is ok and the line names both; an older one is a warn that
@@ -294,8 +320,8 @@ verbs:
            HEAD tracks no .mcp.json of any kind, no .codex that is not a
            directory, no .codex/config.toml and no .parley-table; the seats'
            nicks are valid, distinct from each other and from the chair, none
-           of them "tables" or "builds", nor "lines"; no opencode seats yet (a line takes
-           OpenCode sessions, a table does not); a model
+           of them "tables" or "builds", nor "lines"; no opencode seats yet, nor
+           antigravity ones (a line takes both, a table does not); a model
            of at most 128 bytes of letters, digits and . _ - : / @ [ ] + ;
            no '$' in the target, the worktree or
            this binary's path; no whitespace in the state directory, which
@@ -474,7 +500,7 @@ verbs:
            --workdir; a current directory, with --workdir left out, that is not
            the top directory of a git repository's working tree, or that git
            cannot place; a state directory inside the working directory, and for
-           a Codex or an OpenCode session $TMPDIR inside it; an OpenCode model
+           any but a Claude session $TMPDIR inside it; an OpenCode model
            that is not provider/model or provider/model#variant; a Claude
            session's .mcp.json that is in the working directory and is not the
            one this line wrote (the record holds the
@@ -541,7 +567,15 @@ verbs:
            check, notes that OpenCode allows external_directory by default (and
            the rule that makes it ask), on what the run did with permissions, on
            the service's password, on an interrupt holding deliveries, and what
-           OpenCode version parley was last verified against.
+           OpenCode version parley was last verified against. An antigravity
+           session gets a reply directory and nothing else: no session is started, since
+           the session has to start its own pump and that takes an approval
+           only you can give. Its output is the cd, the agy launch line, which
+           makes the primer with parley primer and passes it as the first
+           message, the two commands to approve, the check that the session has
+           loaded the skill and that /tasks shows its pump (/parley-line if it
+           has not), and the pump line to give the session again when you resume
+           it.
            set <id> changes the breaker of a line that is running: --cap <n>,
            --window <duration>, or both, at least one, each held to what new holds
            it to (a cap of 0 or more, a window above zero), exit 2 and nothing
@@ -574,7 +608,8 @@ verbs:
            since each front reads its cap and window once, at launch: restart a
            Claude Code session with the launch line add prints, plus --resume
            <session-id>; for a Codex or an OpenCode session, the pump line, as
-           add prints it, with the new numbers. Before it writes, it names a
+           add prints it, with the new numbers, and for an Antigravity one the
+           same to give the session, which runs its own pump. Before it writes, it names a
            launch file whose parley command is not the binary running set, and
            goes on. It says that each session's primer still states the old
            numbers, and that a session started outside add is not in the record
@@ -662,7 +697,7 @@ tables:
 
 lines:
   With --skill line, channel, codex and opencode take --chair <nick> --cap <n>,
-  both required, and --window <duration>, for a few long-running sessions and one
+  and so does antigravity, which takes no other skill, both required, and --window <duration>, for a few long-running sessions and one
   human on one channel (parley line new defaults --cap to 20 and records it, and
   line add passes it on). The gate is two rules and nothing else: there is no
   first hold, so this participant receives every other session's post at once,
@@ -1646,9 +1681,10 @@ func cmdPrimer(args []string) error {
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: parley primer --front claude|codex|opencode --stream <spec> --nick <nick> --chair <nick> --target <dir> --worktree <dir> [--reply-file <path>] [--state-dir <dir>] [--command <spelling>] [--reply-command <cmd>] [--skill build|table]")
 		fmt.Fprintln(fs.Output(), "       parley primer --front claude|codex|opencode --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> [--window 10m] [--reply-file <path>] [--state-dir <dir>] [--command <spelling>] [--reply-command <cmd>]")
+		fmt.Fprintln(fs.Output(), "       parley primer --front antigravity --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> --reply-file <path> [--window 10m] [--state-dir <dir>] [--command <spelling>]")
 		fs.PrintDefaults()
 	}
-	front := fs.String("front", "", "the front the text is for: claude, codex or opencode")
+	front := fs.String("front", "", "the front the text is for: claude, codex, opencode, or antigravity with --skill line")
 	spec := fs.String("stream", "", "stream the participant posts to, as the reply command should name it")
 	nick := fs.String("nick", "", "this participant's nick")
 	replyFile := fs.String("reply-file", "", "file the reply recipe names; required for --front claude and with --reply-command, a placeholder for the plain codex and opencode forms when omitted")
@@ -1687,7 +1723,11 @@ func cmdPrimer(args []string) error {
 	// "no override", so the value is only ever read when the flag was passed.
 	if given(fs, "reply-command") {
 		if f != primer.Codex && f != primer.OpenCode {
-			return cfgErrf("--reply-command applies to the codex and opencode fronts only: the claude form's reply line is the channel's own")
+			why := "the claude form's reply line is the channel's own"
+			if f == primer.Antigravity {
+				why = "the antigravity form is a line's, whose reply line is parley send"
+			}
+			return cfgErrf("--reply-command applies to the codex and opencode fronts only: %s", why)
 		}
 		if *replyCommand == "" {
 			return cfgErrf("--reply-command must not be empty, e.g. --reply-command /path/to/send.sh")
@@ -1707,6 +1747,9 @@ func cmdPrimer(args []string) error {
 	l, err := skills.resolve(fs, *nick)
 	if err != nil {
 		return err
+	}
+	if f == primer.Antigravity && l.skill != primer.SkillLine {
+		return cfgErrf("--front antigravity goes with --skill line only: tables and builds take no Antigravity sessions yet")
 	}
 	// The table and line forms are all values, and the reply file is one of them:
 	// the placeholder is a blank, and those forms have none.
@@ -1739,7 +1782,7 @@ func cmdPrimer(args []string) error {
 	})
 	// The claude form is what the channel front sends at connect time, so it is
 	// held to the cap the channel front holds it to: this is the way to find out
-	// before launching. The codex and opencode forms are the session's first
+	// before launching. The other forms are the session's first
 	// message, not capped.
 	if f == primer.Claude {
 		if n := primer.UTF16Len(text); n > primer.ClaudeInstructionsCap {

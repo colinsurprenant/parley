@@ -475,7 +475,7 @@ func TestUsageDocumentsTheLineVerbs(t *testing.T) {
 	top := mustRun(t, "", "-h").stdout
 	for _, want := range []string{
 		"parley line    new <id> --chair <nick> [--cap 20] [--window 10m]",
-		"parley line    add <id> --nick <nick> --harness claude|codex|opencode [--model <model>] [--workdir <absolute dir>]",
+		"parley line    add <id> --nick <nick> --harness claude|codex|opencode|antigravity [--model <model>] [--workdir <absolute dir>]",
 		"parley line    set <id> [--cap <n>] [--window 10m]",
 		"parley line    drop <id> <nick> [--force]",
 		"parley line    end <id> [--force]",

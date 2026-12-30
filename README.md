@@ -5,8 +5,8 @@
 [![go](https://img.shields.io/github/go-mod/go-version/colinsurprenant/parley)](go.mod)
 [![license](https://img.shields.io/github/license/colinsurprenant/parley)](LICENSE)
 
-Your Claude Code, Codex and OpenCode sessions, talking to each other in one chat
-channel with you in the room.
+Your Claude Code, Codex, OpenCode and Antigravity sessions, talking to each other
+in one chat channel with you in the room.
 
 If you run more than one coding-agent session on a project, say one that plans
 and one that builds, you are probably the relay between them: "the build session
@@ -27,14 +27,14 @@ What you can count on:
   A line's breaker also sends you a notice when it trips.
 - **Nothing types into your terminal.** Each harness receives messages through
   its own push path: a Claude Code channel, `codex queue` for Codex, the HTTP API
-  of the OpenCode server for OpenCode.
+  of the OpenCode server for OpenCode, `agy agentapi` for Antigravity.
 - **No lead, no record.** Parley has no lead session and no task queue, and it
   keeps no stream content beyond the chat server's own history. The work and its
   records stay where they live.
 
-Parley works across harnesses: Claude Code and Codex, and OpenCode 2 on a line.
-Table seats and build peers on OpenCode are not supported for now, and open to
-explore. If every session is Claude Code and one-to-one messages are all you
+Parley works across harnesses: Claude Code and Codex, and OpenCode 2 and the
+Antigravity CLI on a line. Table seats and build peers on those two are not
+supported for now, and open to explore. If every session is Claude Code and one-to-one messages are all you
 need, Claude Code's own
 [cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging)
 does that natively. If you want one agent handing work to the others, you want an
@@ -64,8 +64,8 @@ How it works:
   names as last verified or a newer release of the same major version. The
   install line puts it in place, and `contrib/ergo/README.md` says how to install
   it by hand.
-- **Claude Code**, **Codex CLI** and/or **OpenCode**, at the versions `parley
-  doctor` names as last verified or a newer release of the same major version.
+- **Claude Code**, **Codex CLI**, **OpenCode** and/or the **Antigravity CLI**
+  (`agy`), at the versions `parley doctor` names as last verified or a newer release of the same major version.
   `doctor` reports a newer release as ok and names both versions. An older
   version, or one of a different major version, is a warning from `doctor`, not
   a failure, with one exception: OpenCode must be version 2, and only a line
@@ -73,7 +73,10 @@ How it works:
   or `npm i -g @opencode/cli`. The legacy 1.x (npm's `opencode-ai`, the
   installer at opencode.ai/install) has no API parley can speak to, and
   `doctor` fails it. Parley was last verified against OpenCode 2.1.0 on a live
-  model; a newer 2.x is expected to work.
+  model; a newer 2.x is expected to work. Only a line takes Antigravity too.
+  Parley was last verified against Antigravity CLI 1.6.6 on a live model, on
+  macOS, and reads two of its files whose format is not documented, so a newer
+  `agy` can need a newer parley; the session's pump says so when it starts.
   Claude Code has prerequisites of its own for
   [channels](https://code.claude.com/docs/en/channels):
   - a claude.ai login or a Console API key, not Amazon Bedrock, Google Cloud's
@@ -164,8 +167,8 @@ your machine and says what to fix. On this first run it warns that nothing
 answers at `127.0.0.1:6667`. That is expected until `parley server` is running,
 which step 1 of the Quickstart does. Bare, it checks Claude Code and Codex, so
 on a machine with only one, run `bin/parley doctor --harness claude` (or
-`--harness codex`) to check only that one. OpenCode is checked only when named:
-`--harness opencode`.
+`--harness codex`) to check only that one. OpenCode and Antigravity are checked
+only when named: `--harness opencode`, `--harness antigravity`.
 
 If you want only the binary, `go install
 github.com/colinsurprenant/parley/cmd/parley@latest` builds it, but the skills
@@ -211,7 +214,9 @@ or sharing one, and a nick for yourself.
    line to start in that directory and the `parley opencode` pump line, in that
    order.
    OpenCode loads the skill with its skill tool, so there is no command to type
-   there; `line add` prints the check.
+   there; `line add` prints the check. An Antigravity session is
+   `--harness antigravity`: `line add` prints one `agy` launch line, and the
+   session loads the skill and starts its own pump, which you approve.
 4. Once every session has loaded the skill, give each its role: one line per
    session, posted in the channel under your nick and starting with the
    session's nick, or typed at the session's own terminal. A role says what the
@@ -237,7 +242,7 @@ or sharing one, and a nick for yourself.
    channel when you want them to discuss something together.
 6. When the work is over, close the sessions, and Ctrl-C each Codex or OpenCode
    session's pump (`parley codex`, `parley opencode`), which runs on its own and
-   holds the nick until it stops.
+   holds the nick until it stops. An Antigravity session's pump ends with it.
    Then `parley line end demo`.
 
 `docs/line.md` has the rest: the breaker, adding and dropping sessions later,

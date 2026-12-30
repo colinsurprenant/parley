@@ -24,7 +24,7 @@ var (
 
 // A skillReader is how a harness finds a skill: it finds one when a link under
 // any of the roots it reads holds a skill. Claude Code and Codex read one root
-// each; OpenCode reads both, so a machine installed for either of the others
+// each, and agy is known to read the one Codex does; OpenCode reads both, so a machine installed for either of the others
 // serves it.
 type skillReader struct {
 	harness string
@@ -35,6 +35,9 @@ var (
 	claudeSkills   = skillReader{"Claude Code", [][]string{claudeSkillRoot}}
 	codexSkills    = skillReader{"Codex", [][]string{codexSkillRoot}}
 	openCodeSkills = skillReader{"OpenCode", skillRoots}
+	// agy 1.6.5 loaded parley-line from the root Codex reads; whether it reads the
+	// other one is not known.
+	antigravitySkills = skillReader{"Antigravity", [][]string{codexSkillRoot}}
 )
 
 // skillReaders are the readers of the harnesses o chooses, in the order the
@@ -49,6 +52,9 @@ func (o Options) skillReaders() []skillReader {
 	}
 	if o.OpenCode {
 		rs = append(rs, openCodeSkills)
+	}
+	if o.Antigravity {
+		rs = append(rs, antigravitySkills)
 	}
 	return rs
 }

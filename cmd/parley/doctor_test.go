@@ -400,7 +400,7 @@ func TestDoctorHarnessLiveSpendsNoCodexTurnForClaudeAlone(t *testing.T) {
 func TestDoctorRefusesAnUnknownHarness(t *testing.T) {
 	for _, args := range [][]string{{"--harness", "gemini"}, {"--harness", ""}, {"--harness", "Claude"}, {"--harness", "OpenCode"}, {"--harness", "claude", "--harness", "gemini"}} {
 		res := runParley(t, "", append([]string{"doctor"}, args...)...)
-		if res.code != exitConfig || !strings.Contains(res.stderr, "--harness") || !strings.Contains(res.stderr, "claude, codex or opencode") {
+		if res.code != exitConfig || !strings.Contains(res.stderr, "--harness") || !strings.Contains(res.stderr, "claude, codex, opencode or antigravity") {
 			t.Errorf("doctor %v: exit %d, stderr %q; want 2 naming --harness", args, res.code, res.stderr)
 		}
 	}

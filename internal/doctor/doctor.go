@@ -1,11 +1,13 @@
 // Package doctor checks that every external surface parley depends on still
 // works with this machine's current versions: the Codex CLI, the Claude Code
-// CLI and the OpenCode CLI parley drives, the ergo server it talks to, and the
+// CLI, the OpenCode CLI and the Antigravity CLI parley drives, the ergo server it talks to, and the
 // skills that tell a session how to behave. Codex moves fast between releases, so the point
 // is to notice a surface drifting before a table finds out mid-run.
 //
 // Check is the whole API. A caller picks the surfaces: `parley doctor` asks for
-// all of them, and `parley table new` and `parley build new` ask for the
+// the Codex and Claude Code CLIs, or for the harnesses --harness names in their
+// place, with ergo, the server and the skills, and Live only with --live;
+// `parley table new` and `parley build new` ask for the
 // harnesses their seats or peers run, the server (and ergo, when the server is not
 // up) and their skill under the roots those harnesses read, with Live off. Without Live a check runs no model
 // turn and writes nothing outside the operating system's temporary directory;
@@ -15,6 +17,7 @@ package doctor
 import (
 	"context"
 	"fmt"
+	"github.com/colinsurprenant/parley/internal/antigravity"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,6 +90,7 @@ const (
 	DefaultCodexBin    = "codex"
 	DefaultClaudeBin   = "claude"
 	DefaultOpenCodeBin = "opencode"
+	DefaultAgyBin      = antigravity.DefaultBin
 	DefaultErgoBin     = "ergo"
 )
 
@@ -139,13 +143,13 @@ func Failed(rs []Result) bool {
 
 // Options picks the surfaces to check.
 type Options struct {
-	// Codex, Claude and OpenCode say which harnesses to check; each is its
-	// binary, its version against the verified one and, for Codex and OpenCode,
+	// Codex, Claude, OpenCode and Antigravity say which harnesses to check; each
+	// is its binary, its version against the verified one and, for all but Claude,
 	// every flag and subcommand parley uses.
-	Codex, Claude, OpenCode bool
-	// CodexBin, ClaudeBin and OpenCodeBin are the binaries as they are spelled
-	// and resolved on PATH; empty means the default name.
-	CodexBin, ClaudeBin, OpenCodeBin string
+	Codex, Claude, OpenCode, Antigravity bool
+	// CodexBin, ClaudeBin, OpenCodeBin and AgyBin are the binaries as they are
+	// spelled and resolved on PATH; empty means the default name.
+	CodexBin, ClaudeBin, OpenCodeBin, AgyBin string
 	// ErgoBin, when not empty, adds the check that ergo is installed.
 	ErgoBin string
 	// Server, when not empty, is the loopback host:port to ask for its IRC
@@ -153,13 +157,13 @@ type Options struct {
 	// not be started yet.
 	Server string
 	// Skills adds the check that the skill links install.sh makes exist and
-	// resolve: all three skills under the root each harness chosen with Claude,
-	// Codex and OpenCode reads (OpenCode reads both, and one valid link of the
+	// resolve: all three skills under the root each harness chosen above
+	// reads (OpenCode reads both, and one valid link of the
 	// two is enough), and under both roots when none is chosen.
 	Skills bool
 	// TableSkill adds the narrower check a table needs: the parley-table skill
-	// under the root each harness chosen with Claude, Codex and OpenCode reads
-	// (Claude Code ~/.claude/skills, Codex ~/.agents/skills, OpenCode either),
+	// under the root each harness chosen above reads (Claude Code
+	// ~/.claude/skills, Codex and Antigravity ~/.agents/skills, OpenCode either),
 	// and nothing else. Skills, when it is set too, covers all of it.
 	TableSkill bool
 	// BuildSkill is TableSkill for a build: the parley-build skill under the root
@@ -176,7 +180,7 @@ type Options struct {
 }
 
 // Check runs the checks Options asks for and returns one Result per check, in
-// a stable order: codex, claude, opencode, ergo, the server, the skills, then
+// a stable order: codex, claude, opencode, antigravity, ergo, the server, the skills, then
 // what Live adds. A check that cannot run because its binary is missing is that
 // binary's failure, reported once.
 func Check(ctx context.Context, o Options) []Result {
@@ -192,6 +196,9 @@ func Check(ctx context.Context, o Options) []Result {
 	}
 	if o.OpenCode {
 		rs = append(rs, checkOpenCode(ctx, orDefault(o.OpenCodeBin, DefaultOpenCodeBin))...)
+	}
+	if o.Antigravity {
+		rs = append(rs, checkAntigravity(ctx, orDefault(o.AgyBin, DefaultAgyBin))...)
 	}
 	if o.ErgoBin != "" {
 		var er []Result

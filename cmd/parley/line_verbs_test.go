@@ -224,7 +224,7 @@ func TestLineNewSetsTheLineUp(t *testing.T) {
 		"/join #demo",
 		"/msg NickServ INFO colin",
 		"/msg NickServ REGISTER <password>",
-		fmt.Sprintf("'%s' line add --nick <nick> --harness <claude|codex|opencode> [--model <model>] [--workdir <absolute dir>] --state-dir '%s' -- demo", binPath, b.base),
+		fmt.Sprintf("'%s' line add --nick <nick> --harness <claude|codex|opencode|antigravity> [--model <model>] [--workdir <absolute dir>] --state-dir '%s' -- demo", binPath, b.base),
 		fmt.Sprintf("When it is over: '%s' line end --state-dir '%s' -- demo", binPath, b.base),
 	})
 	if strings.Contains(res.stdout, "doctor:") {

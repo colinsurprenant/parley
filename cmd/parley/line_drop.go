@@ -21,10 +21,10 @@ import (
 // or session record (an OpenCode session's), its reply directory and, when no
 // other session of its working directory and harness still uses it, the launch
 // file the line wrote there and the exclude line it added for it; an OpenCode
-// session has no launch file. It deletes only what it can show is the line's: the
+// or an Antigravity session has no launch file. It deletes only what it can show is the line's: the
 // record it reads is parley's state, but a working directory is the user's, and a
 // file there is the line's only if its bytes still hash to the digest the record
-// holds. It never touches a Codex or an OpenCode session; it prints the command
+// holds. It never touches a harness's own session; for Codex and OpenCode it prints the command
 // that would, for the human to run if the history is not wanted.
 func cmdLineDrop(args []string) error {
 	fs := flag.NewFlagSet("parley line drop", flag.ContinueOnError)
@@ -210,14 +210,14 @@ const (
 	// fileLeft: the file is there and is not shown to be the line's, and --force
 	// said to finish without it.
 	fileLeft
-	// fileNone: the session has no launch file (an OpenCode session).
+	// fileNone: the session has no launch file (an OpenCode or an Antigravity session).
 	fileNone
 )
 
 type threadAction int
 
 const (
-	threadNone   threadAction = iota // a Claude session has no thread
+	threadNone   threadAction = iota // a Claude or an Antigravity session has no thread
 	threadRemove                     // the record holds the session's thread
 	threadGone                       // there is no record
 	threadLeft                       // the record is not shown to be the session's
