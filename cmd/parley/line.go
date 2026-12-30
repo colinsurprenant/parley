@@ -25,7 +25,7 @@ import (
 // and `line end` read and write; the rest is elsewhere: each session's launch file in its
 // working directory (.mcp.json or .codex/config.toml, and a line in the
 // repository's info/exclude when the directory is a repository's top; an OpenCode
-// session has none), a Codex session's thread record or
+// or an Antigravity session has none), a Codex session's thread record or
 // an OpenCode session's session record under its own nick's directory of the
 // base, its reply directory under $TMPDIR, and the id's lock
 // <base>/.ids/<id>.lock. "lines" sits beside the per-nick directories of the

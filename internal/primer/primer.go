@@ -267,7 +267,7 @@ const firstMessageOpening = "This primer is your first message because this fron
 // writeReply renders the reply recipe: the two steps, then the paragraph that
 // says why the message travels as a file. The command stands alone on its own
 // line and nothing follows it there, so a reader — a model or a test — can lift
-// the line out whole. A first-message front given a ReplyCommand prints that line
+// the line out whole. A codex or opencode form given a ReplyCommand prints that line
 // instead of the interpolated send, and then the sentence about the state
 // directory is replaced rather than dropped: the wrapper still names one, the
 // model just does not type it.

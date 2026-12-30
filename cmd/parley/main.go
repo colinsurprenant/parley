@@ -1780,7 +1780,7 @@ func cmdPrimer(args []string) error {
 	})
 	// The claude form is what the channel front sends at connect time, so it is
 	// held to the cap the channel front holds it to: this is the way to find out
-	// before launching. The codex and opencode forms are the session's first
+	// before launching. The other forms are the session's first
 	// message, not capped.
 	if f == primer.Claude {
 		if n := primer.UTF16Len(text); n > primer.ClaudeInstructionsCap {

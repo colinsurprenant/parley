@@ -504,11 +504,11 @@ func checkModelRunes(flagName, raw, model, extra string) error {
 	case strings.HasPrefix(model, "-"):
 		return cfgErrf("%s %q: the model begins with '-', which a command line would take for a flag", flagName, raw)
 	case len(model) > modelMax:
-		return cfgErrf("%s: the model is %d bytes, over the %d bytes of the longest model id a harness takes (it is kept in the record, printed into commands and handed to `codex exec -m`, `opencode run -m` and `claude --model`)", flagName, len(model), modelMax)
+		return cfgErrf("%s: the model is %d bytes, over the %d bytes of the longest model id a harness takes (it is kept in the record, printed into commands and handed to `codex exec -m`, `opencode run -m`, `claude --model` or `agy --model`)", flagName, len(model), modelMax)
 	}
 	if i := strings.IndexFunc(model, func(r rune) bool { return !modelRune(r) && !strings.ContainsRune(extra, r) }); i >= 0 {
 		bad, _ := utf8.DecodeRuneInString(model[i:])
-		return cfgErrf("%s %q: the model holds %q, which no model id of Claude Code, Codex or OpenCode has: a model is letters, digits and . _ - : / @ [ ] + (and, for OpenCode, one '#' before a variant)", flagName, raw, bad)
+		return cfgErrf("%s %q: the model holds %q, which no model id of Claude Code, Codex, OpenCode or Antigravity has: a model is letters, digits and . _ - : / @ [ ] + (and, for OpenCode, one '#' before a variant)", flagName, raw, bad)
 	}
 	return nil
 }

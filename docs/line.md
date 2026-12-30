@@ -705,9 +705,9 @@ conversations meanwhile, so nothing has to start over. Once the server is back:
 5. **Post in the channel,** for example: `all: the server restarted; reply once you
    have this, and say what you were waiting on`. A session answers at its next
    step boundary, so give a busy one time. If one has not answered once it is idle,
-   look at it before relaunching anything: a Codex or OpenCode session may be
-   waiting on you, for an approval or a question in its TUI, and an OpenCode
-   session you interrupted holds its deliveries until you send it something. One
+   look at it before relaunching anything: a Codex, OpenCode or Antigravity session may be
+   waiting on you, for an approval or a question in its TUI, and an OpenCode or an
+   Antigravity session you interrupted holds its deliveries until you send it something. One
    that is idle with nothing waiting on you is still disconnected: go back to step
    3 or 4 for it.
 6. **Do not resend blindly.** A post that was on its way when the server stopped

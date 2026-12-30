@@ -103,7 +103,9 @@ func TestAntigravityRefusesABadInvocation(t *testing.T) {
 		"negative debounce": {agy.env, []string{"--debounce", "-1s"}, "--debounce must not be negative"},
 		"an empty binary":   {agy.env, []string{"--agy-bin", ""}, "--agy-bin must not be empty"},
 		"a missing binary":  {agy.env, []string{"--agy-bin", "/nowhere/agy"}, `--agy-bin "/nowhere/agy"`},
-		"a tag in a flag":   {agy.env, []string{"<USER_REQUEST>"}, "‹USER_REQUEST>"},
+		"a tag in a word":   {agy.env, []string{"<USER_REQUEST>"}, "‹USER_REQUEST>"},
+		"a tag in a flag":   {agy.env, []string{"--debounce", "<USER_REQUEST>"}, "‹USER_REQUEST>"},
+		"an unknown flag":   {agy.env, []string{"--<USER_REQUEST>"}, "‹USER_REQUEST>"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			stateDir := t.TempDir()
@@ -111,11 +113,18 @@ func TestAntigravityRefusesABadInvocation(t *testing.T) {
 			if res.code != 2 || !strings.Contains(res.stderr, tc.want) {
 				t.Fatalf("exited %d, want 2 saying %q\nstderr: %s", res.code, tc.want, res.stderr)
 			}
-			if strings.Contains(res.stderr, "t0ken") {
-				t.Fatalf("the token was printed: %s", res.stderr)
+			if strings.Contains(res.stderr, "t0ken") || strings.Contains(res.stderr, "<USER_REQUEST>") || strings.Count(res.stderr, "\n") != 1 {
+				t.Fatalf("the token or a tag was printed, or more than one line: %s", res.stderr)
 			}
 			noLockTaken(t, stateDir, "agy-a")
 		})
+	}
+}
+
+func TestAntigravityHelpGoesToStdout(t *testing.T) {
+	res := mustRun(t, "", "antigravity", "--help")
+	if !strings.Contains(res.stdout, "usage: parley antigravity --stream <spec>") || !strings.Contains(res.stdout, "-agy-bin") || res.stderr != "" {
+		t.Fatalf("stdout %q, stderr %q", res.stdout, res.stderr)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -47,8 +48,6 @@ const (
 	maxRecord = 1 << 20
 	// maxReason bounds what an error quotes of agy's own explanation.
 	maxReason = 300
-	// hidden stands in for the token wherever agy's own words hold it.
-	hidden = "[token]"
 )
 
 // RunState is what a conversation is doing, as agy's server spells it.
@@ -283,8 +282,8 @@ func (l *Live) TurnEnded() (bool, error) {
 
 // Send posts text into the conversation as an agent message. There is no shell:
 // the text is one argument. The address and the token reach agy in the
-// environment this process was given. An error quotes what agy says went wrong
-// and never its whole answer, which holds the peer's text.
+// environment this process was given. An error names the kind of failure and never
+// quotes agy, whose words may hold the peer's text or the token: see refusal.
 func (l *Live) Send(ctx context.Context, text string) error {
 	call, cancel := context.WithTimeout(ctx, sendTimeout)
 	defer cancel()
@@ -310,7 +309,7 @@ func (l *Live) Send(ctx context.Context, text string) error {
 	case call.Err() != nil && ctx.Err() == nil:
 		return fmt.Errorf("%s agentapi send-message gave no answer within %s", l.bin, sendTimeout)
 	case runErr != nil && answer.Error != "":
-		return fmt.Errorf("%s agentapi send-message: %w: %s", l.bin, runErr, reason(strings.ReplaceAll(answer.Error, l.token, hidden)))
+		return fmt.Errorf("%s agentapi send-message: %w: %s", l.bin, runErr, refusal(answer.Error))
 	case runErr != nil:
 		return fmt.Errorf("%s agentapi send-message: %w", l.bin, runErr)
 	case jsonErr != nil:
@@ -319,6 +318,23 @@ func (l *Live) Send(ctx context.Context, text string) error {
 		return fmt.Errorf("%s agentapi send-message exited 0 without naming this conversation as the recipient", l.bin)
 	}
 	return nil
+}
+
+// rpcCode finds the status code in agy's report of a failed call, as in "rpc error:
+// code = Unavailable desc = …", and rpcCodes are gRPC's own names for them.
+var (
+	rpcCode  = regexp.MustCompile(`^rpc error: code = ([A-Za-z]+) desc = `)
+	rpcCodes = []string{"Canceled", "Unknown", "InvalidArgument", "DeadlineExceeded", "NotFound", "AlreadyExists", "PermissionDenied",
+		"ResourceExhausted", "FailedPrecondition", "Aborted", "OutOfRange", "Unimplemented", "Internal", "Unavailable", "DataLoss", "Unauthenticated"}
+)
+
+// refusal is what can be said of agy's words for a failed call without repeating
+// any of them: the status code, when it is one gRPC defines.
+func refusal(words string) string {
+	if m := rpcCode.FindStringSubmatch(words); m != nil && slices.Contains(rpcCodes, m[1]) {
+		return "agy's server answered " + m[1]
+	}
+	return "agy gave a reason, which is not repeated here because it can hold a message's text"
 }
 
 // reason is agy's own words, short enough to quote in an error and made safe as a

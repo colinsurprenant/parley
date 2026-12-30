@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -53,11 +54,15 @@ func runAntigravity(args []string) error {
 	chair := fs.String("chair", "", "required: the human's nick, matched without regard to ASCII case: its posts always pass and release what the breaker held")
 	capN := addCapFlag(fs)
 	window := addWindowFlag(fs, true)
-	if err := parseFlags(fs, args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return &configError{err: err}
+	// Not parseFlags: it prints the flag package's own words for a bad flag as they
+	// are, and the error returned here says the same through cmdAntigravity.
+	var usage bytes.Buffer
+	fs.SetOutput(&usage)
+	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
+		_, _ = os.Stdout.Write(usage.Bytes())
+		return nil
+	} else if err != nil {
+		return cfgErrf("%w (parley antigravity --help lists the flags)", err)
 	}
 	if err := checkNick(*nick); err != nil {
 		return err

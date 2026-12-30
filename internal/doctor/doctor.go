@@ -1,6 +1,6 @@
 // Package doctor checks that every external surface parley depends on still
 // works with this machine's current versions: the Codex CLI, the Claude Code
-// CLI and the OpenCode CLI parley drives, the ergo server it talks to, and the
+// CLI, the OpenCode CLI and the Antigravity CLI parley drives, the ergo server it talks to, and the
 // skills that tell a session how to behave. Codex moves fast between releases, so the point
 // is to notice a surface drifting before a table finds out mid-run.
 //

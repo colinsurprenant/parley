@@ -423,8 +423,8 @@ func TestTheCodexLineFormTellsItsSessionToAskForGitEscalationDirectly(t *testing
 
 // TestTheFirstMessageOpeningIsTrueHoweverThePrimerArrives: the human pastes the
 // primer in, or parley starts the session with it as the first prompt, and the
-// opening may claim neither. Both fronts whose primer is a first message open
-// with it, and the claude form, which is handed over at connect time, does not.
+// opening may claim neither. The codex and opencode fronts open with it, as the
+// antigravity one does (TestTheAntigravityFormStartsItsOwnPump), and the claude form, which is handed over at connect time, does not.
 func TestTheFirstMessageOpeningIsTrueHoweverThePrimerArrives(t *testing.T) {
 	if strings.Contains(strings.ToLower(firstMessageOpening), "paste") {
 		t.Fatalf("the first-message opening claims the primer was pasted:\n%s", firstMessageOpening)
