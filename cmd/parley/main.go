@@ -56,6 +56,8 @@ func run(args []string) int {
 		err = cmdCodex(args[1:])
 	case "opencode":
 		err = cmdOpencode(args[1:])
+	case "antigravity":
+		err = cmdAntigravity(args[1:])
 	case "primer":
 		err = cmdPrimer(args[1:])
 	case "server":
@@ -109,11 +111,15 @@ usage:
                  [--skill build|table|line --chair <nick> --cap <n> [--window 10m]]
   parley opencode --stream <spec> --nick <nick> --session <ses_id>|auto [--port <n>] [--debounce 250ms] [--state-dir <dir>]
                  [--skill build|table|line --chair <nick> --cap <n> [--window 10m]]
+  parley antigravity --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> [--window 10m] [--debounce 250ms]
+                 [--state-dir <dir>] [--agy-bin agy]
   parley primer  --front claude|codex|opencode --stream <spec> --nick <nick> --chair <nick> --target <dir> --worktree <dir>
                  [--reply-file <path>] [--state-dir <dir>] [--command <spelling>] [--reply-command <cmd>]
                  [--skill build|table]
   parley primer  --front claude|codex|opencode --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n>
                  [--window 10m] [--reply-file <path>] [--state-dir <dir>] [--command <spelling>] [--reply-command <cmd>]
+  parley primer  --front antigravity --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> --reply-file <path>
+                 [--window 10m] [--state-dir <dir>] [--command <spelling>]
   parley server  [--listen 127.0.0.1:6667] [--datastore <dir>] [--ergo-bin ergo]
   parley doctor  [--harness claude|codex|opencode]... [--live] [--server 127.0.0.1:6667] [--codex-bin codex] [--claude-bin claude]
                  [--opencode-bin opencode] [--ergo-bin ergo]
@@ -210,6 +216,21 @@ verbs:
            26 letters or digits, as "opencode session list" shows), or auto: the
            id recorded for this nick and stream in the opencode-session file
            beside the cursor; with no record it exits 2
+  antigravity
+           run by an agy (Antigravity CLI) session's own agent, as a background
+           command outside agy's terminal sandbox, and deliver into that session
+           as agent messages, with "agy agentapi send-message". The session
+           is the one that ran it: agy gives the address and the token of its
+           local server only to the commands its agent runs, so there is no
+           flag for it, and a pump started from any other terminal exits 2. A
+           line only: --skill build and table are refused. The message is what
+           "parley wait" would print, after one newline, except that a message
+           over 32 KiB is replaced by a stub, its own header over a one-line
+           notice naming it, and that the "<" of a tag of agy's own in a peer's
+           text becomes "‹". A delivery reaches a working session at its next
+           step. It is held while no agy window has the conversation open, so a
+           /clear or a /detach leaves nothing acting unseen, and after an
+           interrupt until the session runs again
   primer   print the framing a front gives the model — the reply command first,
            then what a delivery is and what it is worth — for a front whose
            harness has none to hand over, so the text is the session's first
@@ -1646,9 +1667,10 @@ func cmdPrimer(args []string) error {
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: parley primer --front claude|codex|opencode --stream <spec> --nick <nick> --chair <nick> --target <dir> --worktree <dir> [--reply-file <path>] [--state-dir <dir>] [--command <spelling>] [--reply-command <cmd>] [--skill build|table]")
 		fmt.Fprintln(fs.Output(), "       parley primer --front claude|codex|opencode --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> [--window 10m] [--reply-file <path>] [--state-dir <dir>] [--command <spelling>] [--reply-command <cmd>]")
+		fmt.Fprintln(fs.Output(), "       parley primer --front antigravity --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> --reply-file <path> [--window 10m] [--state-dir <dir>] [--command <spelling>]")
 		fs.PrintDefaults()
 	}
-	front := fs.String("front", "", "the front the text is for: claude, codex or opencode")
+	front := fs.String("front", "", "the front the text is for: claude, codex, opencode, or antigravity with --skill line")
 	spec := fs.String("stream", "", "stream the participant posts to, as the reply command should name it")
 	nick := fs.String("nick", "", "this participant's nick")
 	replyFile := fs.String("reply-file", "", "file the reply recipe names; required for --front claude and with --reply-command, a placeholder for the plain codex and opencode forms when omitted")
@@ -1707,6 +1729,9 @@ func cmdPrimer(args []string) error {
 	l, err := skills.resolve(fs, *nick)
 	if err != nil {
 		return err
+	}
+	if f == primer.Antigravity && l.skill != primer.SkillLine {
+		return cfgErrf("--front antigravity goes with --skill line only: tables and builds take no Antigravity sessions yet")
 	}
 	// The table and line forms are all values, and the reply file is one of them:
 	// the placeholder is a blank, and those forms have none.

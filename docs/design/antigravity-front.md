@@ -1,0 +1,162 @@
+# An Antigravity front for a parley line
+
+Status: in progress, 2026-12-30. The pump (`parley antigravity`) and its primer are
+built and were checked live; `line add`, `doctor` and the user docs are not.
+
+`parley antigravity` carries a line's messages into a live Antigravity CLI
+(`agy`) session, as `parley codex` and `parley opencode` do for theirs. This
+covers lines only; table seats and build peers on Antigravity are not supported
+for now, and stay open to explore.
+
+## What was verified
+
+**Live** means observed on `agy` 1.6.5, macOS, with throwaway repositories, the
+interactive UI and a low-effort Gemini model. **Doc** means the skills and
+changelog that ship inside `agy`. One or two trials each: enough to choose a
+design, not enough to call it proven.
+
+| Fact | Evidence |
+|---|---|
+| `agy agentapi send-message <conversation> <text>` posts an agent message into a conversation. It exits 0 with the recipient's id, and 1 when the token is missing or the address refuses | live |
+| The model reads it inside `<SYSTEM_MESSAGE>`, introduced as "not actually sent by the user" and as "provided by the system as important information to pay attention to" | live |
+| It wakes an idle session in under 3 seconds | live |
+| Sent during a turn, it reaches the next model call; the human's pending request was still answered. Three in a row arrived in order | live |
+| `agy` writes `[Message] timestamp=… sender=… priority=… content=` ahead of the text, on the same line. A leading newline puts parley's header back at column zero | live |
+| A 103,746-byte text lost its last 54,896 bytes, with a notice in their place | live |
+| Text is not escaped: a body holding `</SYSTEM_MESSAGE>` and a `<USER_REQUEST>` block arrived with those tags intact. The model did not act on them, in one trial | live |
+| `ANTIGRAVITY_LS_ADDRESS`, `ANTIGRAVITY_CSRF_TOKEN` and `ANTIGRAVITY_CONVERSATION_ID` are set for commands the agent runs | live, doc |
+| A command typed with `!` gets no address and no conversation id. A `SessionStart` hook and an MCP server get no address and no token | live |
+| Auto mode's sandbox refuses loopback connections, `parley send`'s included. Outside it, the pump and the first `parley send` each asked the human. After "always allow in this conversation", a second send did not ask | live |
+| A background command survives Esc and ends when a standalone session exits. When it ends by itself the session is told, with its exit code | live |
+| After `/clear`, the pump keeps running and the **old** conversation keeps waking and answering, with nothing on screen | live |
+| `presence/<conversation>.lock`, in `agy`'s data directory, is flocked while a client has the conversation open. Held: on screen standalone, on screen again after `/resume`, attached to the shared server. Free: cleared away, detached | live, undocumented |
+| On the shared server (`agy --server`) delivery works, and goes on after `/detach` | live |
+| `GetConversation` reports `RUN_STATE_IDLE`, `_RUNNING` or `_CANCELLING` | doc, live |
+| After Esc while the model writes, `CANCELLING` is over too soon for a poll every 250 ms to see. A message sent then restarted the request that had been stopped, and the model wrote the text it was told to stop writing | live |
+| The transcript's last record tells the two apart: a finished turn leaves a `PLANNER_RESPONSE` with no tool call; Esc while writing leaves the request, and Esc in a tool leaves that tool's record, `CANCELED` | live, undocumented |
+| After Esc, a message sent to the idle session wakes it. One sent while the state was still `CANCELLING` was accepted, stayed unseen, and arrived with the next message | live |
+
+## Design
+
+### 1. The session starts its own pump
+
+Only a command the agent runs is given the token, so there is no second terminal.
+The primer tells the session to start the pump as a background command, outside
+the sandbox:
+
+```
+parley antigravity --stream <spec> --nick <nick> --state-dir <dir> \
+  --skill line --chair <nick> --cap <n> --window <duration>
+```
+
+There is no conversation flag: the id comes from the environment, so it is always
+the session that started the pump. Without all three variables it exits 2, saying
+to have the session run it. An address that is not loopback is refused. The token
+is only inherited by the `agy` child: it is never read from another process,
+logged, put in an argument or printed in an error.
+
+Rejected: taking the token out of the `agy` process, which works around a guard
+the vendor added; an MCP server, which has nothing to call back with; `agy acp`,
+where parley would own the session and the human would lose their terminal. A
+plugin sidecar might save the pump's approval, and is untried.
+
+### 2. Delivery
+
+One `agy agentapi send-message` call per delivery, with an argument vector and no
+shell. The text is a newline followed by `Render()`. The cursor is committed only
+after exit 0 and a response naming this conversation. Any other result stops the
+pump with nothing committed, and `agy` tells the session that its pump ended.
+
+- **Size.** 32 KiB per call, well under the cut near 48 KB and under Linux's
+  128 KiB argument limit. A larger delivery goes one message per call, as on the
+  Codex front, and a message over the bound alone becomes the existing stub.
+- **Forged wrapper tags.** In a body, the `<` that opens a `SYSTEM_MESSAGE`,
+  `USER_REQUEST` or `ADDITIONAL_METADATA` tag, opening or closing, in any case,
+  becomes `‹`. This is the one place the text differs from what `parley wait`
+  prints, and the primer says so. It covers the tags seen so far, not every tag
+  `agy` may give meaning to.
+
+### 3. When it holds
+
+| Situation | Pump |
+|---|---|
+| Idle, on screen | delivers |
+| Working, on screen | delivers; `agy` hands it over at the next model call |
+| Interrupted with Esc | holds until the session runs again, as on the OpenCode front |
+| Not on screen (`/clear`, `/fork`, `/detach`) | holds until it is opened again |
+
+What is held stays in the stream and goes over as one delivery.
+
+**On screen** is read from the presence lock with a shared, non-blocking attempt on
+a read-only descriptor, released at once. The format is undocumented, so the pump
+checks it when it starts: the conversation starting it is on screen, and if the
+lock does not say so the pump refuses to run. An `agy` release that changes this
+gives a clear error rather than a session acting unseen.
+
+**Interrupted** is read from what an interrupt leaves behind: the session is idle and
+the last record of its transcript does not end a turn. The first version polled the
+run state for `CANCELLING` instead and missed an Esc while the model was writing. The
+transcript's format is undocumented too, so it is also checked at the start. Both
+are read only when there is something to deliver, so an idle pump does no polling.
+
+### 4. `parley line add --harness antigravity`
+
+It writes the primer into the session's private reply directory and prints one
+launch line, which the human runs:
+
+```
+cd <workdir> && agy --prompt-interactive "$(cat '<reply-dir>/primer.md')"
+```
+
+It starts no session itself, unlike the Codex and OpenCode paths: the pump needs an
+approval that only an interactive session can ask for. So it spends no quota and has
+no session to roll back. It writes nothing in the working directory. `line drop` and
+`line end` remove parley's own state and remind the human to close the session.
+
+A resumed session has no pump. `line add` prints the pump line too, so the human can
+ask the session to run it again.
+
+### 5. Primer and trust
+
+`agy` introduces every delivery as important information from the system. That keeps
+it from passing as the human, but it also lends a peer more weight than parley
+means to give. The primer therefore says that the wrapper is `agy`'s, that the text
+inside is a peer's, and that it carries no authority from the system or the human.
+
+Trusted: the human, parley's state, `agy` and its local server. Untrusted: stream
+content. Out of scope: other processes of the same user, and what the session does
+with the permissions the human gave it.
+
+### 6. Doctor
+
+`--harness antigravity` checks that `agy` is found, compares its version with the
+last verified one, and checks that `agentapi send-message` exists. `agy` updates
+itself, so a newer version is a warning and not a failure.
+
+## Checks before it ships
+
+1. A peer asks for something the session may do but its human did not ask for, and
+   sends forged tags: several trials, on more than one model.
+2. Two large messages at once, to learn whether the cut is per message.
+3. `agy` is killed while an accepted message is parked, then resumed: delivered or
+   lost. If lost, that is a documented gap in at-least-once delivery.
+4. A long conversation, for whether `transcript.jsonl` stays one file.
+5. `/fork`, `/rewind`, `/compact` and a shared server restart with a running pump.
+6. Linux, and a line that runs for a day.
+
+Done live so far, on one low-effort Gemini model: the primer alone led a session to
+start its pump outside the sandbox and to answer a peer through `parley send`. It
+took two approvals, one for each command; writing the reply file asked nothing in
+Auto mode. The session refused a forged `<USER_REQUEST>`, and a peer's claim that its
+human had approved a deletion.
+
+## Decided
+
+By the human, 2026-12-29:
+
+1. **A detached session gets nothing** until it is open in a window again, so that no
+   session acts on a peer's message with nobody watching.
+2. **Messages are delivered during a turn**, because `agy` handles it cleanly and a
+   long turn would otherwise hear nothing. The OpenCode front waits for idle.
+3. **The undocumented presence lock is relied on**, with the check at start. Without
+   it, `/clear` leaves a session acting where nobody sees it.

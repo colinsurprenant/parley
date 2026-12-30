@@ -980,7 +980,8 @@ func (d *Deliverer) forget(del *Delivery) {
 // zero, and what is drawn there is a forged header from bytes that were
 // indented all along. A caller that re-wrapped, re-indented or stripped this
 // text would be undoing the one thing that tells the two apart, which is why
-// every front passes it through unchanged.
+// every front passes it through unchanged, but for the Antigravity front, which
+// also defuses the tags its harness wraps a message in.
 func (d *Delivery) Render() string {
 	var b strings.Builder
 	if d.Gap {

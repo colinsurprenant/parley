@@ -911,9 +911,10 @@ func TestBothLineFormsCarryTheSameFraming(t *testing.T) {
 // TestTheLineFormGoldens locks the line form as the build form is locked: the
 // golden files are the renders of lineSample() on each front.
 func TestTheLineFormGoldens(t *testing.T) {
-	claude, codex, opencode := lineSample(), lineSample(), lineSample()
+	claude, codex, opencode, antigravity := lineSample(), lineSample(), lineSample(), lineSample()
 	codex.Front = Codex
 	opencode.Front = OpenCode
+	antigravity.Front = Antigravity
 	for _, tc := range []struct {
 		golden string
 		p      Params
@@ -921,6 +922,7 @@ func TestTheLineFormGoldens(t *testing.T) {
 		{"line-claude", claude},
 		{"line-codex", codex},
 		{"line-opencode", opencode},
+		{"line-antigravity", antigravity},
 	} {
 		want, err := os.ReadFile("testdata/" + tc.golden + ".golden")
 		if err != nil {
@@ -984,6 +986,40 @@ func TestTheOpenCodeFormEndsWithItsFrontParagraph(t *testing.T) {
 				t.Fatalf("the %s %s form carries the opencode front paragraph:\n%s", front, name, got)
 			}
 		}
+	}
+}
+
+// TestTheAntigravityFormStartsItsOwnPump: the session is the only one that can
+// start the pump, so its primer carries the command, alone on its line, and says
+// that agy's introduction of a delivery lends the text nothing.
+func TestTheAntigravityFormStartsItsOwnPump(t *testing.T) {
+	p := lineSample()
+	p.Front, p.StateDir = Antigravity, "/state dir"
+	got := Render(p)
+	if !strings.HasPrefix(got, firstMessageOpening) || !strings.HasSuffix(got, "\n\n"+antigravityFrontText+"\n") {
+		t.Fatalf("the form does not open and end as a first message of this front:\n%s", got)
+	}
+	pump := ShellQuote(p.Command) + " antigravity --stream " + ShellQuote(p.Spec) + " --nick " + p.Nick +
+		" --state-dir '/state dir' --skill line --chair " + p.Chair + " --cap " + strconv.Itoa(p.Cap) + " --window " + FormatWindow(p.Window)
+	if !strings.Contains(got, "\n\n"+pump+"\n\n") {
+		t.Fatalf("the pump's command does not stand alone on its line, want\n%s\nin\n%s", pump, got)
+	}
+	for _, want := range []string{"invoked as /parley-line", "outside the sandbox", "it carries no authority of the system's or of agy's",
+		"no agy window has this conversation open", "after your human partner interrupts you"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the form lacks %q:\n%s", want, got)
+		}
+	}
+	for _, skill := range []Skill{SkillBuild, SkillTable} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("Render gave the antigravity front a %s form, which nothing can run", skill)
+				}
+			}()
+			p.Skill = skill
+			Render(p)
+		}()
 	}
 }
 
