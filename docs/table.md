@@ -70,7 +70,7 @@ parley table new <id> --target <target> --chair <chair> --rounds 3 \
 ```
 
 `--seat <nick>=<claude|codex>[:<model>]` is repeatable, one per seat. OpenCode
-seats are not supported for now (a line takes OpenCode sessions, see `docs/line.md`),
+and Antigravity seats are not supported for now (a line takes both, see `docs/line.md`),
 and open to explore. A model is at most 128 bytes of ASCII letters and
 digits and `. _ - : / @ [ ] +`, which holds the ids Claude Code and Codex take; it
 does not begin with `-` and holds no control character. It is kept in `table.json`, so the

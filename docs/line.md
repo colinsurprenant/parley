@@ -480,8 +480,8 @@ against Antigravity CLI 1.6.5 on a live model, on macOS.
 
 The verbs cover a working directory with no launch file of its own. For one that has an
 `.mcp.json` of its own, or a session of another harness you want to start yourself,
-you write what `line add` would have, and the pump takes the thread or session id
-in place of `auto`, since no record of it is made. Nothing in `<base>/lines/` knows about a
+you write what `line add` would have. A Codex or an OpenCode pump takes the thread or
+session id in place of `auto`, since no record of it is made. Nothing in `<base>/lines/` knows about a
 session you set up this way, so `line set`, `line drop` and `line end` leave it alone:
 you change its cap and window in its launch yourself, and take it down by hand too
 ("Taking it down", below).
@@ -870,7 +870,7 @@ Then it writes, in this order:
    runs another binary is named the same way, and left. A file that several sessions
    of one working directory share is written once. A Codex session's
    `.codex/config.toml` carries neither number, so it is checked and left as it is,
-   and an OpenCode session has no launch file.
+   and an OpenCode or an Antigravity session has no launch file.
 2. `line.json`, **after each file**: the file is proved again, by the digest of the
    bytes just written, and the record is written at once with that file's new digest
    under every session that shares it, and the numbers the record had. A file that
@@ -965,7 +965,7 @@ does not touch it.
   it, its directory became a link, or the working directory was moved and a link put in its
   place, so that its recorded path leads somewhere else) is yours: the command refuses, naming it.
   `--force` finishes the drop anyway and leaves the file, and its exclude line,
-  where they are, and says so. An OpenCode session has no launch file, so
+  where they are, and says so. An OpenCode or an Antigravity session has no launch file, so
   nothing in its working directory is looked at or removed. It prints a `codex delete
   <thread>` line for a Codex session and an `opencode session delete <session>`
   line for an OpenCode one, and never runs them: the harness keeps the history
@@ -1017,8 +1017,13 @@ inputs a line has.
   state directory, the file the user's own `opencode` trusts to find it: the pump checks the file is
   yours and private and names a loopback address before it sends the password in
   it anywhere, bounds what it reads from the server and checks its shapes, and
-  does not treat it as hostile.
-- **Not parley's state: your working directories.** `line add` writes one launch file in a
+  does not treat it as hostile. For an Antigravity session it is `agy`: its local
+  server, reached on a loopback address only and with the token `agy` gave the session,
+  and its files under `~/.gemini/antigravity-cli`, which the pump reads to see whether
+  a window has the conversation open and whether you interrupted it. `agy` escapes
+  nothing in a message, so the pump defuses the tags `agy` would read in a peer's text.
+- **Not parley's state: your working directories.** For a Claude Code or a Codex
+  session, `line add` writes one launch file in a
   working directory and a line in its exclude file, `line set` writes the launch file
   again with new numbers, and `line drop` removes them, but
   a working directory is yours and a session works in it. A file there is the line's only
@@ -1034,8 +1039,8 @@ inputs a line has.
   file already says the numbers asked for. The one other thing it does with bytes that
   do not is compare them with what the run would write, which never parses them, and
   which recognizes a file a run left after it replaced it and before it recorded it;
-  the file is proved again just before its digest is recorded. An OpenCode
-  session has no launch file, and `line add` and `line set` write nothing in its
+  the file is proved again just before its digest is recorded. An OpenCode or an
+  Antigravity session has no launch file, and `line add` and `line set` write nothing in its
   working directory.
 - **Out of scope: a deliberate edit of that state**, and a session that decides to
   do what a peer asked against its own permissions. What a session does with its
@@ -1046,7 +1051,10 @@ inputs a line has.
   outside the working directory (it allows `external_directory` by default; see step 5 for
   the rule that makes it ask), and its bash tool runs without approval by
   default, so a session's bash can write anywhere you can.
-  If a session should not, tighten its OpenCode permissions yourself. Also out of
+  If a session should not, tighten its OpenCode permissions yourself. `agy`'s terminal
+  sandbox refuses connections to this machine, so an Antigravity session runs its pump
+  and `parley send` outside it, each with your approval; "always allow" covers the
+  command's beginning, as `agy` shows it, so read that before you choose it. Also out of
   scope for an OpenCode session: another process on this machine that talks to a
   server you started with `opencode serve --port` and a password of its own, or
   that reads your state directory, which is your own account's exposure.

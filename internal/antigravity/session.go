@@ -20,8 +20,6 @@ import (
 	"syscall"
 	"time"
 	"unicode"
-
-	"github.com/colinsurprenant/parley/internal/codex"
 )
 
 // The variables agy sets for a command its agent runs, and for nothing else.
@@ -49,6 +47,8 @@ const (
 	maxRecord = 1 << 20
 	// maxReason bounds what an error quotes of agy's own explanation.
 	maxReason = 300
+	// hidden stands in for the token wherever agy's own words hold it.
+	hidden = "[token]"
 )
 
 // RunState is what a conversation is doing, as agy's server spells it.
@@ -211,6 +211,13 @@ func (l *Live) OnScreen() (bool, error) {
 	return false, syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 }
 
+// knownTypes and knownStatuses are all that 95 transcripts of agy 1.6.4 and 1.6.5
+// held.
+var (
+	knownTypes    = map[string]bool{"USER_INPUT": true, "SYSTEM_MESSAGE": true, "PLANNER_RESPONSE": true, "GENERIC": true, "CHECKPOINT": true}
+	knownStatuses = map[string]bool{"DONE": true, "RUNNING": true, "CANCELED": true, "ERROR": true}
+)
+
 // openRegular opens a file of agy's to read, and returns its size. A link is not
 // followed, and nothing but a regular file is taken.
 func openRegular(path string) (*os.File, int64, error) {
@@ -234,7 +241,10 @@ func openRegular(path string) (*os.File, int64, error) {
 // record of a compaction. On agy 1.6.5 a turn interrupted while the model wrote
 // left the request it was answering, and one interrupted in a tool left that
 // tool's record, marked CANCELED. Like the presence file, the format is not
-// documented, and Check refuses to start when it cannot be read.
+// documented, and Check refuses to start when it cannot be read. A type or a
+// status that is not one of those agy writes today is an error, and not a turn
+// that did not end: taken for that, a renamed answer would hold every delivery for
+// good, and the human would be told they had interrupted the session.
 func (l *Live) TurnEnded() (bool, error) {
 	f, size, err := openRegular(l.transcript)
 	if err != nil {
@@ -258,6 +268,9 @@ func (l *Live) TurnEnded() (bool, error) {
 	}
 	if err := json.Unmarshal(b[i+1:], &last); err != nil || last.Type == "" || last.Status == "" {
 		return false, errors.New("its last record is not one parley knows how to read")
+	}
+	if !knownTypes[last.Type] || !knownStatuses[last.Status] {
+		return false, fmt.Errorf("its last record is a %q with the status %q, which this parley, written for agy 1.6.5, does not know", reason(last.Type), reason(last.Status))
 	}
 	switch last.Type {
 	case "PLANNER_RESPONSE":
@@ -297,7 +310,7 @@ func (l *Live) Send(ctx context.Context, text string) error {
 	case call.Err() != nil && ctx.Err() == nil:
 		return fmt.Errorf("%s agentapi send-message gave no answer within %s", l.bin, sendTimeout)
 	case runErr != nil && answer.Error != "":
-		return fmt.Errorf("%s agentapi send-message: %w: %s", l.bin, runErr, reason(answer.Error))
+		return fmt.Errorf("%s agentapi send-message: %w: %s", l.bin, runErr, reason(strings.ReplaceAll(answer.Error, l.token, hidden)))
 	case runErr != nil:
 		return fmt.Errorf("%s agentapi send-message: %w", l.bin, runErr)
 	case jsonErr != nil:
@@ -308,9 +321,10 @@ func (l *Live) Send(ctx context.Context, text string) error {
 	return nil
 }
 
-// reason is agy's own words made safe to put in one line of a log.
+// reason is agy's own words, short enough to quote in an error and made safe as a
+// diagnostic is.
 func reason(s string) string {
-	s = codex.PlainLine(s)
+	s = Diagnostic(s)
 	if len(s) > maxReason {
 		s = strings.ToValidUTF8(s[:maxReason], "") + "…"
 	}

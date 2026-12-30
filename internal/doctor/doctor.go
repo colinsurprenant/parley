@@ -155,13 +155,13 @@ type Options struct {
 	// not be started yet.
 	Server string
 	// Skills adds the check that the skill links install.sh makes exist and
-	// resolve: all three skills under the root each harness chosen with Claude,
-	// Codex and OpenCode reads (OpenCode reads both, and one valid link of the
+	// resolve: all three skills under the root each harness chosen above
+	// reads (OpenCode reads both, and one valid link of the
 	// two is enough), and under both roots when none is chosen.
 	Skills bool
 	// TableSkill adds the narrower check a table needs: the parley-table skill
-	// under the root each harness chosen with Claude, Codex and OpenCode reads
-	// (Claude Code ~/.claude/skills, Codex ~/.agents/skills, OpenCode either),
+	// under the root each harness chosen above reads (Claude Code
+	// ~/.claude/skills, Codex and Antigravity ~/.agents/skills, OpenCode either),
 	// and nothing else. Skills, when it is set too, covers all of it.
 	TableSkill bool
 	// BuildSkill is TableSkill for a build: the parley-build skill under the root

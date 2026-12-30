@@ -1413,6 +1413,7 @@ func TestReleaseRunsDoctorForTheHarnessesItFinds(t *testing.T) {
 		{"claude and codex", map[string]string{"claude": "echo 2.1.0", "codex": "echo codex-cli 0.161.0"}, "0", "parley doctor --harness claude --harness codex", []string{"--harness opencode"}, true},
 		{"opencode 2", map[string]string{"opencode": "echo opencode v2.0.32"}, "0", "parley doctor --harness opencode", []string{"--harness claude"}, true},
 		{"opencode 1", map[string]string{"opencode": "echo 1.18.30", "claude": "echo 2.1.0"}, "0", "parley doctor --harness claude", []string{"--harness opencode"}, true},
+		{"antigravity", map[string]string{"agy": "echo 1.6.5"}, "0", "parley doctor --harness antigravity", []string{"--harness claude"}, true},
 		{"opencode of no version", map[string]string{"opencode": "exit 3"}, "0", "parley doctor was not run", []string{"--harness"}, false},
 		{"a doctor that fails", map[string]string{"codex": "echo 0.161.0"}, "1", "parley doctor exited 1; the install itself is complete", nil, true},
 	} {

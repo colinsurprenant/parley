@@ -7,7 +7,8 @@
 // channel of its own, so it can be the session's first message: a human pastes
 // it in by hand, or parley starts the session with it as the first prompt.
 //
-// The forms are the same blocks in the same order. The codex and opencode forms
+// The forms are the same blocks in the same order. The antigravity form, a line's
+// only, adds the command of the pump its session runs. The codex and opencode forms
 // add an opening line and, at the end, a paragraph of facts that are true only
 // of that front; the build form on codex adds one more before it, about git, which is
 // true only of a build's worktrees and holds unless a writable root in the
@@ -150,9 +151,8 @@ type Params struct {
 	ReplyPath string
 	// ReplyCommand is the exact command line the model runs to send the reply,
 	// for a run whose reply path is a fixed-argument wrapper rather than `parley
-	// send` itself. The codex and opencode fronts only, the two whose primer is
-	// a first message; empty means the interpolated send recipe, and so does any
-	// value on the claude front.
+	// send` itself. The codex and opencode fronts only; empty means the
+	// interpolated send recipe, and so does any value on another front.
 	ReplyCommand string
 
 	// Skill selects the form: the zero value and SkillBuild render the build
@@ -258,7 +258,7 @@ func ShellQuote(s string) string {
 }
 
 // firstMessageOpening says how this text got into a session that has no
-// connect-time channel to have been handed it, on the codex and opencode fronts
+// connect-time channel to have been handed it, on every front but claude's
 // alike. It is true whether the human pasted the primer in or parley started
 // the session with it as the first prompt.
 const firstMessageOpening = "This primer is your first message because this front has no connect-time channel of its own. " +
@@ -272,7 +272,7 @@ const firstMessageOpening = "This primer is your first message because this fron
 // directory is replaced rather than dropped: the wrapper still names one, the
 // model just does not type it.
 func writeReply(b *strings.Builder, p Params) {
-	wrapped := p.Front.firstMessage() && p.ReplyCommand != ""
+	wrapped := (p.Front == Codex || p.Front == OpenCode) && p.ReplyCommand != ""
 	line := p.ReplyCommand
 	if !wrapped {
 		state := ""

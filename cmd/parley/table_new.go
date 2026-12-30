@@ -149,7 +149,7 @@ func cmdTableNew(args []string) error {
 	chair := fs.String("chair", "", "required: your registered nick on the server, the human who chairs the table")
 	rounds := fs.Int("rounds", 0, "required: rounds the table runs before a checkpoint; the gates' cap is rounds times the number of seats")
 	var seatArgs stringList
-	fs.Var(&seatArgs, "seat", "required, repeatable: a seat as <nick>=<claude|codex>[:<model>], e.g. --seat codex-a=codex:gpt-5 --seat claude-a=claude:opus; a model is at most 128 bytes of letters, digits and . _ - : / @ [ ] +; OpenCode seats are not supported yet (a line takes OpenCode sessions, a table does not)")
+	fs.Var(&seatArgs, "seat", "required, repeatable: a seat as <nick>=<claude|codex>[:<model>], e.g. --seat codex-a=codex:gpt-5 --seat claude-a=claude:opus; a model is at most 128 bytes of letters, digits and . _ - : / @ [ ] +; OpenCode and Antigravity seats are not supported yet (a line takes those sessions, a table does not)")
 	worktree := fs.String("worktree", "", "the shared worktree to make, an absolute path that does not exist yet (default <state base>/tables/<id>/worktree)")
 	server := fs.String("server", defaultListen, "the loopback IP:port of the IRC server the table uses (a host name is refused)")
 	stateDir := fs.String("state-dir", "", "state directory holding <nick>/ and tables/ (default $XDG_STATE_HOME/parley)")
@@ -435,8 +435,8 @@ func (p *tablePlan) checkIDFree() error {
 }
 
 // parseMember parses one --seat or --peer value (flagName), <nick>=<harness>[:<model>].
-// The harness is claude or codex; OpenCode is not supported at a table or a
-// build yet, only on a line. The two directories the state base keeps tables
+// The harness is claude or codex; OpenCode and Antigravity are not supported at a
+// table or a build yet, only on a line. The two directories the state base keeps tables
 // and builds in sit beside the per-nick ones, so neither is a nick:
 // stream.ValidNick refuses both.
 func parseMember(flagName, raw string) (*seatPlan, error) {

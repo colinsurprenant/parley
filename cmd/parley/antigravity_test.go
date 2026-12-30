@@ -101,11 +101,13 @@ func TestAntigravityRefusesABadInvocation(t *testing.T) {
 		"no cap below zero": {agy.env, []string{"--cap", "-1"}, "--cap must not be negative"},
 		"a positional":      {agy.env, []string{"x"}, "unexpected argument"},
 		"negative debounce": {agy.env, []string{"--debounce", "-1s"}, "--debounce must not be negative"},
-		"no binary":         {agy.env, []string{"--agy-bin", ""}, "--agy-bin must not be empty"},
+		"an empty binary":   {agy.env, []string{"--agy-bin", ""}, "--agy-bin must not be empty"},
+		"a missing binary":  {agy.env, []string{"--agy-bin", "/nowhere/agy"}, `--agy-bin "/nowhere/agy"`},
+		"a tag in a flag":   {agy.env, []string{"<USER_REQUEST>"}, "‹USER_REQUEST>"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			stateDir := t.TempDir()
-			res := runParleyEnv(t, tc.env, "", agyArgs(spec, stateDir, tc.extra...)...)
+			res := runParleyEnv(t, tc.env, "", agyArgs(spec, stateDir, append([]string{"--agy-bin", agy.bin}, tc.extra...)...)...)
 			if res.code != 2 || !strings.Contains(res.stderr, tc.want) {
 				t.Fatalf("exited %d, want 2 saying %q\nstderr: %s", res.code, tc.want, res.stderr)
 			}
@@ -121,7 +123,8 @@ func TestAntigravityRefusesABadInvocation(t *testing.T) {
 // whose presence files changed from leaving a session acting unseen.
 func TestAntigravityRefusesAConversationNobodyHasOpen(t *testing.T) {
 	stateDir := t.TempDir()
-	res := runParleyEnv(t, newFakeAgy(t).env, "", agyArgs("file:"+filepath.Join(resolvedTempDir(t), "chat.ndjson"), stateDir)...)
+	agy := newFakeAgy(t)
+	res := runParleyEnv(t, agy.env, "", agyArgs("file:"+filepath.Join(resolvedTempDir(t), "chat.ndjson"), stateDir, "--agy-bin", agy.bin)...)
 	if res.code != 2 || !strings.Contains(res.stderr, "does not show this conversation as open") {
 		t.Fatalf("exited %d: %s", res.code, res.stderr)
 	}
@@ -167,6 +170,10 @@ func TestPrimerGivesTheAntigravityFrontALineFormOnly(t *testing.T) {
 	res := mustRun(t, "", append(line, "--skill", "line", "--cap", "3")...)
 	if !strings.Contains(res.stdout, " antigravity --stream 'irc://127.0.0.1:6667/parley' --nick agy-a --skill line --chair colin --cap 3 --window 10m\n") {
 		t.Fatalf("the primer lacks the pump's command:\n%s", res.stdout)
+	}
+	wrapped := runParley(t, "", append(line, "--skill", "line", "--cap", "3", "--reply-command", "/x/send.sh")...)
+	if wrapped.code != 2 || !strings.Contains(wrapped.stderr, "the antigravity form is a line's") {
+		t.Fatalf("a reply command exited %d: %s", wrapped.code, wrapped.stderr)
 	}
 	dir, worktree := t.TempDir(), t.TempDir()
 	bad := runParley(t, "", append(line, "--target", dir, "--worktree", worktree)...)

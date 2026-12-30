@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"time"
 
 	"github.com/colinsurprenant/parley/internal/antigravity"
@@ -14,13 +15,29 @@ import (
 	"github.com/colinsurprenant/parley/internal/stream"
 )
 
-// cmdAntigravity runs the Antigravity front: a pump that an agy session starts for
+// cmdAntigravity is runAntigravity with its error made safe to print. agy puts what
+// a background command printed into the session when the command ends, so the last
+// words of this one are held to what a line of its log is.
+func cmdAntigravity(args []string) error {
+	err := runAntigravity(args)
+	if err == nil {
+		return nil
+	}
+	safe := errors.New(antigravity.Diagnostic(err.Error()))
+	var cfg *configError
+	if errors.As(err, &cfg) {
+		return &configError{err: safe}
+	}
+	return safe
+}
+
+// runAntigravity runs the Antigravity front: a pump that an agy session starts for
 // itself, as a background command, and that hands every delivery to that session.
 // It opens the stream, the state directory, the lock and the cursor as cmdCodex
 // does. There is no flag for the session, because the environment agy gave this
 // process names it, and what is checked before anything is opened is that there
 // is such a session and that it can be delivered into. Nothing goes to stdout.
-func cmdAntigravity(args []string) error {
+func runAntigravity(args []string) error {
 	fs := flag.NewFlagSet("parley antigravity", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprintln(fs.Output(), "usage: parley antigravity --stream <spec> --nick <nick> --skill line --chair <nick> --cap <n> [--window 10m] [--debounce 250ms] [--state-dir <dir>] [--agy-bin agy]")
@@ -54,6 +71,12 @@ func cmdAntigravity(args []string) error {
 	if *agyBin == "" {
 		return cfgErrf("--agy-bin must not be empty")
 	}
+	// Resolved before anything is opened, as cmdCodex resolves codex: a pump that
+	// cannot run agy would look healthy until the first delivery.
+	bin, err := exec.LookPath(*agyBin)
+	if err != nil {
+		return cfgErrf("--agy-bin %q: %v", *agyBin, err)
+	}
 	skill, err := parseSkill(*skillFlag)
 	if err != nil {
 		return err
@@ -68,6 +91,8 @@ func cmdAntigravity(args []string) error {
 	if err != nil {
 		return err
 	}
+	// The last of an option given twice is the one that counts.
+	gate = append(gate, stream.WithNoticeLog(antigravity.DiagnosticLog(os.Stderr)))
 	if _, _, err := resolveSpec(*spec); err != nil {
 		return err
 	}
@@ -77,7 +102,7 @@ func cmdAntigravity(args []string) error {
 	if err != nil {
 		return cfgErrf("find the home directory agy keeps its data in: %v", err)
 	}
-	session, err := antigravity.FromEnv(os.Getenv, home, *agyBin)
+	session, err := antigravity.FromEnv(os.Getenv, home, bin)
 	if err != nil {
 		return &configError{err: err}
 	}
@@ -116,7 +141,7 @@ func cmdAntigravity(args []string) error {
 	}
 	ctx, stop := signalContext()
 	defer stop()
-	fmt.Fprintf(os.Stderr, "parley antigravity: %s as %s into conversation %s\n", canonical, *nick, session.Conversation())
+	fmt.Fprintln(os.Stderr, antigravity.Diagnostic(fmt.Sprintf("parley antigravity: %s as %s into conversation %s", canonical, *nick, session.Conversation())))
 	if err := pump.Run(ctx); err != nil {
 		return fmt.Errorf("antigravity: %w", err)
 	}

@@ -62,8 +62,8 @@ plugin sidecar might save the pump's approval, and is untried.
 
 ### 2. Delivery
 
-One `agy agentapi send-message` call per delivery, with an argument vector and no
-shell. The text is a newline followed by `Render()`. The cursor is committed only
+`agy agentapi send-message`, with an argument vector and no shell: one call per
+delivery where it fits. The text is a newline followed by `Render()`. The cursor is committed only
 after exit 0 and a response naming this conversation. Any other result stops the
 pump with nothing committed, and `agy` tells the session that its pump ended.
 
@@ -96,8 +96,10 @@ gives a clear error rather than a session acting unseen.
 **Interrupted** is read from what an interrupt leaves behind: the session is idle and
 the last record of its transcript does not end a turn. The first version polled the
 run state for `CANCELLING` instead and missed an Esc while the model was writing. The
-transcript's format is undocumented too, so it is also checked at the start. Both
-are read only when there is something to deliver, so an idle pump does no polling.
+transcript's format is undocumented too, so it is also checked at the start, and a
+record of a type or status the pump does not know is an error, not an interrupt. After
+the start, both are read only when there is something to deliver, so an idle pump does
+no polling.
 
 ### 4. `parley line add --harness antigravity`
 

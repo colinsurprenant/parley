@@ -24,7 +24,7 @@ var (
 
 // A skillReader is how a harness finds a skill: it finds one when a link under
 // any of the roots it reads holds a skill. Claude Code and Codex read one root
-// each; OpenCode reads both, so a machine installed for either of the others
+// each, and agy is known to read the one Codex does; OpenCode reads both, so a machine installed for either of the others
 // serves it.
 type skillReader struct {
 	harness string

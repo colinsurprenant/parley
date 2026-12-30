@@ -242,7 +242,8 @@ verbs:
            --front claude is what "parley channel" sends at connect time;
            --front codex and --front opencode add what is true of each of
            those fronts; OpenCode loads a skill with its skill tool, so its
-           text names the tool and no command.
+           text names the tool and no command. --front antigravity, with --skill
+           line only, adds the command of the pump its session runs itself.
            It opens nothing: no stream, no state directory, no lock, and no IRC
            account, and every value is printed as it was spelled. A live channel
            prints the canonical spec (irc: gains its '#', file: becomes
@@ -252,7 +253,7 @@ verbs:
            --reply-command <cmd> replaces the whole send line with a command of
            your own — a wrapper script holding the run's fixed arguments, where
            an approval rule has to name one command and no suffix; codex and
-           opencode only, the fronts whose text is a first message
+           opencode only
   server   run ergo, the per-machine IRC server every table, build and line
            shares, in the foreground: one per machine, each on a channel of its
            own. It renders the configuration built into parley into --datastore
@@ -319,8 +320,8 @@ verbs:
            HEAD tracks no .mcp.json of any kind, no .codex that is not a
            directory, no .codex/config.toml and no .parley-table; the seats'
            nicks are valid, distinct from each other and from the chair, none
-           of them "tables" or "builds", nor "lines"; no opencode seats yet (a line takes
-           OpenCode sessions, a table does not); a model
+           of them "tables" or "builds", nor "lines"; no opencode seats yet, nor
+           antigravity ones (a line takes both, a table does not); a model
            of at most 128 bytes of letters, digits and . _ - : / @ [ ] + ;
            no '$' in the target, the worktree or
            this binary's path; no whitespace in the state directory, which
@@ -499,7 +500,7 @@ verbs:
            --workdir; a current directory, with --workdir left out, that is not
            the top directory of a git repository's working tree, or that git
            cannot place; a state directory inside the working directory, and for
-           a Codex or an OpenCode session $TMPDIR inside it; an OpenCode model
+           any but a Claude session $TMPDIR inside it; an OpenCode model
            that is not provider/model or provider/model#variant; a Claude
            session's .mcp.json that is in the working directory and is not the
            one this line wrote (the record holds the
@@ -605,7 +606,8 @@ verbs:
            since each front reads its cap and window once, at launch: restart a
            Claude Code session with the launch line add prints, plus --resume
            <session-id>; for a Codex or an OpenCode session, the pump line, as
-           add prints it, with the new numbers. Before it writes, it names a
+           add prints it, with the new numbers, and for an Antigravity one the
+           same to give the session, which runs its own pump. Before it writes, it names a
            launch file whose parley command is not the binary running set, and
            goes on. It says that each session's primer still states the old
            numbers, and that a session started outside add is not in the record
@@ -693,7 +695,7 @@ tables:
 
 lines:
   With --skill line, channel, codex and opencode take --chair <nick> --cap <n>,
-  both required, and --window <duration>, for a few long-running sessions and one
+  and so does antigravity, which takes no other skill, both required, and --window <duration>, for a few long-running sessions and one
   human on one channel (parley line new defaults --cap to 20 and records it, and
   line add passes it on). The gate is two rules and nothing else: there is no
   first hold, so this participant receives every other session's post at once,
@@ -1719,7 +1721,11 @@ func cmdPrimer(args []string) error {
 	// "no override", so the value is only ever read when the flag was passed.
 	if given(fs, "reply-command") {
 		if f != primer.Codex && f != primer.OpenCode {
-			return cfgErrf("--reply-command applies to the codex and opencode fronts only: the claude form's reply line is the channel's own")
+			why := "the claude form's reply line is the channel's own"
+			if f == primer.Antigravity {
+				why = "the antigravity form is a line's, whose reply line is parley send"
+			}
+			return cfgErrf("--reply-command applies to the codex and opencode fronts only: %s", why)
 		}
 		if *replyCommand == "" {
 			return cfgErrf("--reply-command must not be empty, e.g. --reply-command /path/to/send.sh")

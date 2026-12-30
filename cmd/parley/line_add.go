@@ -31,7 +31,7 @@ const codexNetworkNotice = "network access is ON for Codex in this working direc
 	"so that parley send can reach the loopback IRC server from inside the sandbox. It applies to every Codex session in the working directory, not only this one."
 
 // cmdLineAdd puts one session on an existing line: its launch file in its
-// working directory (an OpenCode session has none), for a Codex or an OpenCode session its
+// working directory (an OpenCode or an Antigravity session has none), for a Codex or an OpenCode session its
 // reply directory and its thread or session, started on the line's primer and
 // recorded for `parley codex --thread auto` or `parley opencode --session auto`. An
 // Antigravity session gets a reply directory only: its human starts it, on a
@@ -294,7 +294,7 @@ func planLineAdd(ctx context.Context, in lineAddInput) (*linePlan, error) {
 		return nil, err
 	}
 	// The state directory holds every nick's IRC password, and the reply directory
-	// is a Codex or an OpenCode session's scratch: neither belongs in a working
+	// is the scratch of a session of any harness but Claude: neither belongs in a working
 	// directory, where git status shows them and a careless add commits them.
 	if within(p.workdir, p.base) {
 		return nil, cfgErrf("the state directory %s is inside the working directory %s: it holds the IRC passwords, so name a --state-dir outside it", p.base, p.workdir)
@@ -324,8 +324,8 @@ func checkPrintedPaths(claude bool, base, self string) error {
 }
 
 // bind reads the line's record, under the id's lock, and checks the session
-// against it: the nick, the launch file in the working directory (an OpenCode session has
-// none), the Claude launch and the Codex or OpenCode binary. It sets what the
+// against it: the nick, the launch file in the working directory (an OpenCode or an
+// Antigravity session has none), the Claude launch and the Codex or OpenCode binary. It sets what the
 // machine check and the run need.
 func (p *linePlan) bind() error {
 	rec, raw, err := readLineRecord(p.base, p.id)
@@ -809,7 +809,8 @@ func (r *lineAddRun) makeReplyDir() error {
 	// reply: 0700 under $TMPDIR, because Codex's workspace-write sandbox can write
 	// $TMPDIR and, of the state base, nothing. For an OpenCode session it is a
 	// place under $TMPDIR of the session's own, which OpenCode asks about before
-	// the first write (external_directory) and the human answers in the TUI.
+	// the first write (external_directory) and the human answers in the TUI. An
+	// Antigravity session wrote it with no question in Auto mode, on agy 1.6.5.
 	dir, err := os.MkdirTemp("", lineReplyPrefix(p.id))
 	if err != nil {
 		return fmt.Errorf("create the reply directory: %w", err)
@@ -904,7 +905,7 @@ func (r *lineAddRun) startOpenCode(ctx context.Context) error {
 	return nil
 }
 
-// lineReplyMarkerContent is what a Codex or OpenCode session's reply directory
+// lineReplyMarkerContent is what a session's reply directory
 // holds in its marker: the line's id, then the session's nick, each ending in a
 // newline.
 func lineReplyMarkerContent(id, nick string) string { return id + "\n" + nick + "\n" }

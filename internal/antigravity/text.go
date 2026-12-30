@@ -2,9 +2,11 @@ package antigravity
 
 import (
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 
+	"github.com/colinsurprenant/parley/internal/codex"
 	"github.com/colinsurprenant/parley/internal/stream"
 )
 
@@ -39,10 +41,10 @@ func split(d *stream.Delivery, logf func(string, ...any)) []string {
 			text = callText(&stream.Delivery{Messages: []stream.Message{m}})
 			// Only a header no argument can carry leaves nothing to send.
 			if !fits(text) {
-				logf("skipping message id=%q, %d bytes: neither it nor a stub for it can be handed over; the text stays in the stream", m.ID, n)
+				logf("skipping message id=%s, %d bytes: neither it nor a stub for it can be handed over; the text stays in the stream", shownID(m.ID), n)
 				continue
 			}
-			logf("message id=%q goes over as a stub: it comes to %d bytes, over the %d one call carries", m.ID, n, maxCallBytes)
+			logf("message id=%s goes over as a stub: it comes to %d bytes, over the %d one call carries", shownID(m.ID), n, maxCallBytes)
 		}
 		texts = append(texts, text)
 	}
@@ -68,3 +70,43 @@ var agyTag = regexp.MustCompile(`(?i)<(\s*/?\s*(?:SYSTEM_MESSAGE|USER_REQUEST|AD
 // characters, and one dropped from inside a tag's name would make the tag. The
 // names are the ones seen on agy 1.6.5, and not a promise that there are no others.
 func defuse(rendered string) string { return agyTag.ReplaceAllString(rendered, "‹$1") }
+
+// maxDiagnostic bounds one diagnostic, and maxShownID the part of a message's id
+// that is shown in one, since the id is the transport's and has no bound of its own.
+const (
+	maxDiagnostic = 2 << 10
+	maxShownID    = 64
+)
+
+// Diagnostic is s made safe for the pump to print. What a background command
+// printed goes into the session when the command ends, and with no header over it,
+// so nothing on this path may quote a peer; and as an id, or a server's words, may
+// hold what a peer chose all the same, a line that is printed is one line, is
+// bounded, and has agy's tags defused as a delivery has.
+func Diagnostic(s string) string {
+	s = defuse(codex.PlainLine(s))
+	if len(s) > maxDiagnostic {
+		s = strings.ToValidUTF8(s[:maxDiagnostic], "") + "…"
+	}
+	return s
+}
+
+// DiagnosticLog is w taking each write as one diagnostic.
+func DiagnosticLog(w io.Writer) io.Writer { return diagnosticLog{w} }
+
+type diagnosticLog struct{ w io.Writer }
+
+func (d diagnosticLog) Write(p []byte) (int, error) {
+	if _, err := fmt.Fprintln(d.w, Diagnostic(string(p))); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// shownID is a message's id as a diagnostic names it.
+func shownID(id string) string {
+	if len(id) > maxShownID {
+		return fmt.Sprintf("%q…", strings.ToValidUTF8(id[:maxShownID], ""))
+	}
+	return fmt.Sprintf("%q", id)
+}

@@ -80,8 +80,8 @@ const lineRecordMax = 64 << 10
 
 func lineDirOf(base, id string) string { return filepath.Join(base, linesDirName, id) }
 
-// lineReplyPrefix is the name of a Codex or OpenCode session's reply directory
-// up to the random string os.MkdirTemp adds.
+// lineReplyPrefix is the name of a session's reply directory, which every harness's
+// but Claude's has, up to the random string os.MkdirTemp adds.
 func lineReplyPrefix(id string) string { return "parley-line-" + id + "-" }
 
 func checkLineID(id string) error {

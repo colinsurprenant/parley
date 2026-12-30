@@ -76,9 +76,8 @@ type Config struct {
 	Timeout  time.Duration
 	Debounce time.Duration
 
-	// Log receives every diagnostic. Defaults to discarding. agy puts what a
-	// background command printed into the session when the command ends, so no
-	// line written here ever quotes a peer.
+	// Log receives every diagnostic, each one passed through Diagnostic. Defaults
+	// to discarding.
 	Log io.Writer
 
 	// The intervals above, for the tests; zero means the default.
@@ -295,7 +294,7 @@ func (p *Pump) heldBecause(ctx context.Context) (string, error) {
 }
 
 func (p *Pump) logf(format string, a ...any) {
-	fmt.Fprintf(p.log, "parley antigravity: "+format+"\n", a...)
+	fmt.Fprintln(p.log, Diagnostic("parley antigravity: "+fmt.Sprintf(format, a...)))
 }
 
 // sleep waits for d and reports whether ctx is still live.
