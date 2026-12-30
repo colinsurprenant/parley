@@ -52,8 +52,9 @@ parley antigravity --stream <spec> --nick <nick> --state-dir <dir> \
 There is no conversation flag: the id comes from the environment, so it is always
 the session that started the pump. Without all three variables it exits 2, saying
 to have the session run it. An address that is not loopback is refused. The token
-is only inherited by the `agy` child: it is never read from another process,
-logged, put in an argument or printed in an error.
+goes to that address, in a header of the requests that read the run state, and to
+the `agy` child, which inherits it. It is never read from another process, logged,
+put in an argument or printed in an error.
 
 Rejected: taking the token out of the `agy` process, which works around a guard
 the vendor added; an MCP server, which has nothing to call back with; `agy acp`,
@@ -63,17 +64,17 @@ plugin sidecar might save the pump's approval, and is untried.
 ### 2. Delivery
 
 `agy agentapi send-message`, with an argument vector and no shell: one call per
-delivery where it fits. The text is a newline followed by `Render()`. The cursor is committed only
-after exit 0 and a response naming this conversation. Any other result stops the
-pump with nothing committed, and `agy` tells the session that its pump ended.
+delivery where it fits. The text is a newline followed by what `Render()` gives, but
+for the two differences below. The cursor is committed only after exit 0 and a
+response naming this conversation. Any other result stops the pump with nothing
+committed, and `agy` tells the session that its pump ended.
 
 - **Size.** 32 KiB per call, well under the cut near 48 KB and under Linux's
   128 KiB argument limit. A larger delivery goes one message per call, as on the
   Codex front, and a message over the bound alone becomes the existing stub.
-- **Forged wrapper tags.** In a body, the `<` that opens a `SYSTEM_MESSAGE`,
+- **Forged wrapper tags.** Anywhere in the text, the `<` that opens a `SYSTEM_MESSAGE`,
   `USER_REQUEST` or `ADDITIONAL_METADATA` tag, opening or closing, in any case,
-  becomes `‹`. This is the one place the text differs from what `parley wait`
-  prints, and the primer says so. It covers the tags seen so far, not every tag
+  becomes `‹`, and the primer says so. It covers the tags seen so far, not every tag
   `agy` may give meaning to.
 
 ### 3. When it holds

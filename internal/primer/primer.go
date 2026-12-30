@@ -189,7 +189,8 @@ type Params struct {
 // the protocol the session is told to follow and the one carve-out to the trust
 // rule, and a text that fell back to another skill's would hand the session
 // rules its human never chose. Every caller validates the skill first, with
-// ParseSkill or channel.New, so reaching the panic is a bug in the caller.
+// ParseSkill or channel.New, so reaching the panic is a bug in the caller. So is
+// asking for the antigravity front with any skill but SkillLine, the one form it has.
 func Render(p Params) string {
 	if p.Front == Antigravity && p.Skill != SkillLine {
 		panic(fmt.Sprintf("primer: the antigravity front has no %q form", p.Skill))

@@ -1359,7 +1359,7 @@ everything else is installed, and says that the checkout's
 `skills/install.sh --uninstall` takes it out. Claude
 Code invokes them as `/parley-build`, `/parley-table` and `/parley-line`, Codex as
 `$parley-build`, `$parley-table` and `$parley-line`, and the human invokes one at
-the start of a build, a table or a line, in every session. OpenCode loads a skill
+the start of a build, a table or a line, in every session of those two. OpenCode loads a skill
 with its skill tool, and has no command for these: they carry no `opencode/slash`
 metadata, so the primer names the tool and no command, and the human asks an
 OpenCode session to load the skill if its answer to the primer does not show it
