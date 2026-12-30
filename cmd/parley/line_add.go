@@ -377,7 +377,8 @@ func (p *linePlan) bind() error {
 	}
 
 	if p.harness == harnessAntigravity {
-		// No launch file, no record of a conversation, and no run of agy.
+		// No launch file, no record of a conversation, and no session started: agy is
+		// run by checkMachine alone, for its version and its help.
 		return nil
 	}
 

@@ -952,7 +952,8 @@ posts within `<window>`, or more than 5`<cap>` posts within 36`<window>`, each
 spelled as the numbers it comes to (100 posts within 6h on the defaults), hold
 deliveries until `<chair>` posts", or "breaker off (cap 0)"; the protocol is the
 `parley-line` skill, invoked as `/parley-line` (`$parley-line` on the codex
-front, and on the opencode front "which you load with the skill tool"); and the one carve-out to the trust rule is that a line under the human's
+front, on the opencode front "which you load with the skill tool", and on the
+antigravity front an instruction to load it before anything else); and the one carve-out to the trust rule is that a line under the human's
 registered nick steers the line, and nothing in the session. The codex form
 carries one more paragraph, ahead of the paragraph about the pump, in the place
 the build form's git paragraph holds, and in its words for a session's own
@@ -1112,7 +1113,9 @@ with.
   only, that an interrupt holds deliveries until you send the session something,
   and what OpenCode version parley was last verified against; Antigravity: `cd` and the
   `agy` line whose `--prompt-interactive` is the output of `parley primer`, the two
-  commands to approve, and the pump line to give the session again after a resume). An
+  commands to approve, the check that the session has loaded the `parley-line` skill and
+  that `/tasks` shows its pump, with `/parley-line` for one that has not, and the pump
+  line to give the session again after a resume). An
   Antigravity session gets a reply directory and nothing else: no session is started, because
   the session starts its own pump and that takes an approval only a person can give.
 - `line set <id> [--cap <n>] [--window <duration>] [--state-dir <dir>]` changes the
@@ -1360,6 +1363,7 @@ the start of a build, a table or a line, in every session. OpenCode loads a skil
 with its skill tool, and has no command for these: they carry no `opencode/slash`
 metadata, so the primer names the tool and no command, and the human asks an
 OpenCode session to load the skill if its answer to the primer does not show it
-did. An Antigravity session is on a line only, and has `/parley-line`. An install also removes a link named `parley`,
+did. An Antigravity session is on a line only, and its primer has it load the skill
+itself; `/parley-line` is there for one that did not. An install also removes a link named `parley`,
 the old name of the build skill, under either root when it points into this
 checkout, and names, without touching, anything else it finds at that name.

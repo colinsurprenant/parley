@@ -26,7 +26,7 @@
 // configuration the session cannot be talked out of: who the human is, and for
 // build and table the target repo and the session's own worktree, for a line the
 // breaker's rate. The rules live in the skill, which the human starts at each
-// session. What differs is the protocol the facts end by naming, the one
+// session, or which the session loads itself on opencode and antigravity. What differs is the protocol the facts end by naming, the one
 // carve-out to the trust rule, and what the table and line forms leave out as
 // vocabulary of a build.
 //
@@ -328,7 +328,7 @@ const onlyPathLine = "That command is the only way to reach the other sessions.\
 
 // headerBlock, trustBase and a form's carve-out are the rule: what a header is,
 // who writes it, and what everything under one is worth. skills/parley-build/SKILL.md is the authority on
-// what the rule means; this is the short form both fronts are given, and it is
+// what the rule means; this is the short form every front is given, and it is
 // short because of the cap — every clause here is a rule, and the words around
 // them have already been cut.
 const headerBlock = "Each message sits under a header at column zero: [parley] from=<nick> id=<id> ts=<time> — <notice>, " +

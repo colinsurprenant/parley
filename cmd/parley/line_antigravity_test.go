@@ -53,9 +53,10 @@ func wantTextInOrder(t *testing.T, out string, parts []string) {
 	}
 }
 
-// TestLineAntigravitySession takes one session through add, set and drop. Nothing
-// is run for it and nothing is written in its working directory; the launch line
-// is run as printed, by a shell, to see what the session would get.
+// TestLineAntigravitySession takes one session through add, set and drop. No
+// session is started and nothing is written in its working directory (the bench's agy
+// writes down every call but doctor's); the launch line is run as printed, by a
+// shell, to see what the session would get.
 func TestLineAntigravitySession(t *testing.T) {
 	b, calls := newAgyLineBench(t)
 	lineUp(t, b, "demo")
@@ -64,7 +65,7 @@ func TestLineAntigravitySession(t *testing.T) {
 
 	res := mustLine(t, b, b.ladd("demo", "ops", "antigravity", co, "--model", "gemini-4-neon-high")...)
 	if _, err := os.Lstat(calls); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("line add ran agy (%v)", err)
+		t.Errorf("line add ran agy for more than doctor's checks (%v)", err)
 	}
 	if got := treeListing(t, co); got != before {
 		t.Errorf("line add touched the working directory:\n%s", got)

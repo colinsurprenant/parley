@@ -14,8 +14,9 @@ import (
 // machine's current versions, and prints one line per check. The checks are
 // internal/doctor's, which `parley table new` and `parley build new` run for the
 // harnesses their seats or peers use; here it is Claude Code and Codex unless
-// --harness names the ones this machine has, OpenCode among them: it is never
-// part of the default, so a machine without it is not failed for lacking it.
+// --harness names the ones this machine has, OpenCode and Antigravity among them:
+// neither is part of the default, so a machine without one is not failed for
+// lacking it.
 // Without --live nothing costs anything: no model turn, and nothing written
 // outside the system temp directory.
 func cmdDoctor(args []string) error {

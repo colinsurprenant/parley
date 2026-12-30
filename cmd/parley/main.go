@@ -572,8 +572,10 @@ verbs:
            the session has to start its own pump and that takes an approval
            only you can give. Its output is the cd, the agy launch line, which
            makes the primer with parley primer and passes it as the first
-           message, the two commands to approve, and the pump line to give the
-           session again when you resume it.
+           message, the two commands to approve, the check that the session has
+           loaded the skill and that /tasks shows its pump (/parley-line if it
+           has not), and the pump line to give the session again when you resume
+           it.
            set <id> changes the breaker of a line that is running: --cap <n>,
            --window <duration>, or both, at least one, each held to what new holds
            it to (a cap of 0 or more, a window above zero), exit 2 and nothing
