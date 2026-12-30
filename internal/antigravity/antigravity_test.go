@@ -289,6 +289,9 @@ func interruptedAfterOneCall(t *testing.T) *harness {
 	h := start(t, &fakeSession{state: Idle, offView: true, onSend: func(f *fakeSession) { f.cut = true }})
 	h.post("first " + strings.Repeat("a", maxCallBytes*2/3))
 	h.post("second " + strings.Repeat("b", maxCallBytes*2/3))
+	// A delivery that was held is read again whole, so both are in it whenever the
+	// first was picked up.
+	eventually(t, "the hold", func() bool { return strings.Contains(h.logs.String(), "holding deliveries") })
 	h.session.set(func(f *fakeSession) { f.offView = false })
 	if got := h.next(); !strings.Contains(got, "first") || strings.Contains(got, "second") {
 		t.Fatalf("the first call does not carry the first message alone: %d bytes", len(got))

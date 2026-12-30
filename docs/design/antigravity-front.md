@@ -30,7 +30,7 @@ design, not enough to call it proven.
 | A background command survives Esc and ends when a standalone session exits. When it ends by itself the session is told, with its exit code | live |
 | After `/clear`, the pump keeps running and the **old** conversation keeps waking and answering, with nothing on screen | live |
 | `presence/<conversation>.lock`, in `agy`'s data directory, is flocked while a client has the conversation open. Held: on screen standalone, on screen again after `/resume`, attached to the shared server. Free: cleared away, detached | live, undocumented |
-| On the shared server (`agy --server`) delivery works, and goes on after `/detach` | live |
+| On the shared server (`agy --server`) delivery works. Without a hold it goes on after `/detach`, which is why the pump has one | live |
 | `GetConversation` reports `RUN_STATE_IDLE`, `_RUNNING` or `_CANCELLING` | doc, live |
 | After Esc while the model writes, `CANCELLING` is over too soon for a poll every 250 ms to see. A message sent then restarted the request that had been stopped, and the model wrote the text it was told to stop writing | live |
 | The transcript's last record tells the two apart: a finished turn leaves a `PLANNER_RESPONSE` with no tool call; Esc while writing leaves the request, or on 1.6.6 the answer, `CANCELED`; Esc in a tool leaves that tool's record, `CANCELED`, or on 1.6.6 the call of it. The hold and its release were seen on both versions | live, undocumented |
@@ -91,7 +91,9 @@ committed, and `agy` tells the session that its pump ended.
 | Interrupted with Esc | holds until the session runs again, as on the OpenCode front |
 | Not on screen (`/clear`, `/fork`, `/detach`) | holds until it is opened again |
 
-What is held stays in the stream and goes over as one delivery.
+What is held stays in the stream and goes over as one delivery. The pump looks just
+before each call and `agy` has no conditional one, so a message being handed over at the
+moment of an Esc or a `/clear` still goes in.
 
 **On screen** is read from the presence lock with a shared, non-blocking attempt on
 a read-only descriptor, released at once. The format is undocumented, so the pump
@@ -125,7 +127,7 @@ approval that only an interactive session can ask for. So it spends no quota and
 no session to roll back. It writes nothing in the working directory. `line drop` and
 `line end` remove parley's own state and remind the human to close the session.
 
-A resumed session has no pump. `line add` prints the pump line too, so the human can
+A session resumed after `agy` ended has no pump. `line add` prints the pump line too, so the human can
 ask the session to run it again.
 
 ### 5. Primer and trust

@@ -217,7 +217,7 @@ const (
 type threadAction int
 
 const (
-	threadNone   threadAction = iota // a Claude session has no thread
+	threadNone   threadAction = iota // a Claude or an Antigravity session has no thread
 	threadRemove                     // the record holds the session's thread
 	threadGone                       // there is no record
 	threadLeft                       // the record is not shown to be the session's

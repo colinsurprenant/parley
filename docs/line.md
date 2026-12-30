@@ -419,7 +419,7 @@ against Antigravity CLI 1.6.6 on a live model, on macOS.
    at once, and `parley send` at the session's first post. On a line both connect to this
    machine, which `agy`'s terminal sandbox refuses, so both run outside it. "Yes, and
    always allow in this conversation" spares you the question at every later post,
-   until `agy` ends: a resumed session asks for both again. `/tasks` shows the pump.
+   until `agy` ends: a resumed session can ask for both again. `/tasks` shows the pump.
    If the session's answer to the primer does not show it read the skill, type
    `/parley-line`.
 

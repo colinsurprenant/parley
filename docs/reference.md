@@ -518,6 +518,10 @@ later with whatever else has arrived:
   transcript when the session is idle: a turn that ended leaves the model's answer
   there, and one that was interrupted does not.
 
+The pump looks just before each call, and `agy` has no call that depends on what it
+saw: a message being handed over at the moment you press Esc or leave the conversation
+still goes in.
+
 Neither file's format is documented. The pump reads both when it starts, and exits 2
 if it cannot, if the transcript's last record is of a type or status it does not know,
 or if the conversation that is starting it does not show as open. It reads them again
