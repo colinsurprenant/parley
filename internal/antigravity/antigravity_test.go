@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -55,8 +56,11 @@ type fakeSession struct {
 	state    RunState
 	stateErr error
 	offView  bool
+	viewErr  error
 	cut      bool // the last turn was interrupted
+	turnErr  error
 	sendErr  error
+	onSend   func(*fakeSession) // what changes as a call is taken
 	sent     chan string
 }
 
@@ -69,18 +73,21 @@ func (f *fakeSession) RunState(context.Context) (RunState, error) {
 func (f *fakeSession) OnScreen() (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return !f.offView, nil
+	return !f.offView, f.viewErr
 }
 
 func (f *fakeSession) TurnEnded() (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return !f.cut, nil
+	return !f.cut, f.turnErr
 }
 
 func (f *fakeSession) Send(_ context.Context, text string) error {
 	f.mu.Lock()
 	err := f.sendErr
+	if f.onSend != nil {
+		f.onSend(f)
+	}
 	f.mu.Unlock()
 	f.sent <- text
 	return err
@@ -135,8 +142,16 @@ func start(t *testing.T, session *fakeSession) *harness {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
-	go func() { h.done <- p.Run(ctx) }()
-	t.Cleanup(cancel)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		h.done <- p.Run(ctx)
+	}()
+	// Waited for, because the pump writes in the directories the test removes next.
+	t.Cleanup(func() {
+		cancel()
+		<-stopped
+	})
 	return h
 }
 
@@ -266,16 +281,81 @@ func TestAFailedHandoverStopsThePumpAndCommitsNothing(t *testing.T) {
 	}
 }
 
-func TestAnUnreadableStateHoldsAndThenEndsThePump(t *testing.T) {
-	session := &fakeSession{state: Idle}
-	h := start(t, session)
-	session.set(func(f *fakeSession) { f.stateErr = errors.New("no answer") })
-	h.post("hold this")
-	if err := h.ends(); err == nil || !strings.Contains(err.Error(), "no answer") {
-		t.Fatalf("the pump returned %v, want the failure", err)
+// interruptedAfterOneCall starts a pump on a delivery that takes two calls, in a
+// session its human interrupts as the first is taken, and returns once that one is
+// over and the second is held.
+func interruptedAfterOneCall(t *testing.T) *harness {
+	t.Helper()
+	h := start(t, &fakeSession{state: Idle, offView: true, onSend: func(f *fakeSession) { f.cut = true }})
+	h.post("first " + strings.Repeat("a", maxCallBytes*2/3))
+	h.post("second " + strings.Repeat("b", maxCallBytes*2/3))
+	h.session.set(func(f *fakeSession) { f.offView = false })
+	if got := h.next(); !strings.Contains(got, "first") || strings.Contains(got, "second") {
+		t.Fatalf("the first call does not carry the first message alone: %d bytes", len(got))
 	}
-	if len(session.sent) != 0 {
-		t.Fatal("a message was delivered while the session's state could not be read")
+	h.nothing("the session was interrupted after the first call")
+	if c := h.cursor(); c != "" {
+		t.Fatalf("half a delivery moved the cursor to %q", c)
+	}
+	return h
+}
+
+func TestAnInterruptBetweenTwoCallsHoldsTheSecond(t *testing.T) {
+	h := interruptedAfterOneCall(t)
+	h.session.set(func(f *fakeSession) { f.state = Running })
+	if got := h.next(); !strings.Contains(got, "second") || strings.Contains(got, "first") {
+		t.Fatalf("the second call does not carry the second message alone: %d bytes", len(got))
+	}
+	eventually(t, "the cursor to be saved", func() bool { return h.cursor() != "" })
+	h.nothing("both messages have been delivered")
+}
+
+func TestAPumpStoppedWhileItHoldsCommitsNothing(t *testing.T) {
+	h := interruptedAfterOneCall(t)
+	h.cancel()
+	if err := h.ends(); err != nil {
+		t.Fatalf("a cancelled pump returned %v, want nil", err)
+	}
+	if c := h.cursor(); c != "" {
+		t.Fatalf("the cursor moved to %q, past a message that never went over", c)
+	}
+}
+
+// unreadable is each way a session can fail to be read.
+var unreadable = map[string]func(*fakeSession, error){
+	"its state":      func(f *fakeSession, err error) { f.stateErr = err },
+	"its window":     func(f *fakeSession, err error) { f.viewErr = err },
+	"its transcript": func(f *fakeSession, err error) { f.turnErr = err },
+}
+
+func TestAnUnreadableSessionHoldsAndThenEndsThePump(t *testing.T) {
+	for name, fail := range unreadable {
+		t.Run(name, func(t *testing.T) {
+			session := &fakeSession{state: Idle}
+			h := start(t, session)
+			session.set(func(f *fakeSession) { fail(f, errors.New("no answer")) })
+			h.post("hold this")
+			if err := h.ends(); err == nil || !strings.Contains(err.Error(), "no answer") {
+				t.Fatalf("the pump returned %v, want the failure", err)
+			}
+			if len(session.sent) != 0 {
+				t.Fatal("a message was delivered into a session that could not be read")
+			}
+			if c := h.cursor(); c != "" {
+				t.Fatalf("a delivery that was held moved the cursor to %q", c)
+			}
+		})
+	}
+}
+
+func TestASessionReadableAgainInTimeIsDeliveredTo(t *testing.T) {
+	session := &fakeSession{state: Idle, stateErr: errors.New("no answer")}
+	h := start(t, session)
+	h.post("hold this")
+	eventually(t, "the hold", func() bool { return strings.Contains(h.logs.String(), "holding deliveries") })
+	session.set(func(f *fakeSession) { f.stateErr = nil })
+	if got := h.next(); !strings.Contains(got, "hold this") {
+		t.Fatalf("got %q", got)
 	}
 }
 
@@ -293,6 +373,16 @@ func TestCheckRefusesAConversationNoWindowShows(t *testing.T) {
 	}
 	if err := Check(context.Background(), &fakeSession{state: Running, offView: true}); !errors.Is(err, ErrNotOnScreen) {
 		t.Fatalf("Check returned %v, want ErrNotOnScreen", err)
+	}
+}
+
+func TestCheckRefusesASessionItCannotRead(t *testing.T) {
+	for name, fail := range unreadable {
+		session, failure := &fakeSession{state: Running}, errors.New("no answer")
+		fail(session, failure)
+		if err := Check(context.Background(), session); !errors.Is(err, failure) {
+			t.Errorf("%s: Check returned %v, want the failure", name, err)
+		}
 	}
 }
 
@@ -460,6 +550,66 @@ func TestRunState(t *testing.T) {
 	}
 }
 
+// TestTheTokenIsNotCarriedElsewhere: whatever answers at the address could send the
+// request on, and the header with the token would go along.
+func TestTheTokenIsNotCarriedElsewhere(t *testing.T) {
+	elsewhere := make(chan string, 8)
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		elsewhere <- r.Header.Get("X-Antigravity-Csrf-Token")
+		fmt.Fprint(w, `{"id":"`+convID+`","state":{"runState":"RUN_STATE_IDLE"}}`)
+	}))
+	defer other.Close()
+	for _, status := range []int{http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, other.URL, status)
+		}))
+		l, _ := live(t, strings.TrimPrefix(srv.URL, "http://"), "exit 1")
+		if got, err := l.RunState(context.Background()); err == nil {
+			t.Errorf("%d: the answer from elsewhere was taken: %q", status, got)
+		}
+		srv.Close()
+	}
+	if len(elsewhere) != 0 {
+		t.Errorf("the redirect was followed, with the token %q", <-elsewhere)
+	}
+	// What a dial is about to connect to, once a name such as localhost is resolved.
+	for address, ok := range map[string]bool{
+		"127.0.0.1:80": true, "[::1]:80": true, "192.0.2.1:80": false, "[2001:db8::1]:80": false, "0.0.0.0:80": false, "localhost:80": false,
+	} {
+		if err := loopbackOnly("tcp", address, nil); (err == nil) != ok {
+			t.Errorf("a connection to %s: got %v, want allowed=%v", address, err, ok)
+		}
+	}
+}
+
+// TestOnlyARegularFileIsRead: a FIFO in place of a file of agy's would block the
+// pump where it is opened, and a directory opens as if it were a file.
+func TestOnlyARegularFileIsRead(t *testing.T) {
+	dir := t.TempDir()
+	fifo := filepath.Join(dir, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{fifo, dir} {
+		done := make(chan error, 1)
+		go func() {
+			f, _, err := openRegular(path)
+			if err == nil {
+				f.Close()
+			}
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err == nil {
+				t.Errorf("%s was opened as a regular file", path)
+			}
+		case <-time.After(deadline):
+			t.Fatalf("opening %s blocked", path)
+		}
+	}
+}
+
 func TestOnScreenReadsThePresenceLock(t *testing.T) {
 	l, home := live(t, "localhost:1", "exit 1")
 	is := func(want bool, when string) {
@@ -519,6 +669,7 @@ func TestTurnEndedReadsTheLastRecord(t *testing.T) {
 		"past what is read":         {long + answer + "\n", true, false},
 		"a compaction":              {answer + "\n" + `{"type":"CHECKPOINT","status":"DONE"}` + "\n", true, false},
 		"cut while writing":         {answer + "\n" + `{"type":"USER_INPUT","status":"DONE"}` + "\n", false, false},
+		"cut in its answer":         {`{"type":"USER_INPUT","status":"DONE"}` + "\n" + `{"type":"PLANNER_RESPONSE","status":"CANCELED","content":"Once"}` + "\n", false, false},
 		"cut answering a delivery":  {answer + "\n" + `{"type":"SYSTEM_MESSAGE","status":"DONE"}` + "\n", false, false},
 		"cut in a tool":             {answer + "\n" + `{"type":"GENERIC","status":"CANCELED"}` + "\n", false, false},
 		"cut before the tool ran":   {`{"type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"run_command"}]}` + "\n", false, false},
@@ -575,5 +726,36 @@ func TestSend(t *testing.T) {
 		if name == "a refusal" && !strings.Contains(err.Error(), "agy's server answered Unauthenticated") {
 			t.Errorf("the error does not say what agy said: %v", err)
 		}
+	}
+}
+
+// TestSendEndsWithItsContext: a pump that is told to stop does not wait for an agy
+// that hangs.
+func TestSendEndsWithItsContext(t *testing.T) {
+	l, _ := live(t, "localhost:1", "exec sleep 60")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	begun := time.Now()
+	if err := l.Send(ctx, "x"); err == nil {
+		t.Error("a call that was cut short was taken for a success")
+	}
+	if took := time.Since(begun); took > deadline {
+		t.Errorf("Send went on for %s after its context ended", took)
+	}
+}
+
+// TestSendDoesNotWaitForWhatAgyLeavesRunning: a process agy starts may keep the
+// pipes open after agy itself has answered and gone.
+func TestSendDoesNotWaitForWhatAgyLeavesRunning(t *testing.T) {
+	t.Parallel()
+	l, _ := live(t, "localhost:1", `sleep 60 & echo $! > "$0.pid"; echo '{"response":{"sendMessage":{"recipientId":"`+convID+`"}}}'`)
+	t.Cleanup(func() {
+		b, _ := os.ReadFile(l.bin + ".pid")
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	if err := l.Send(context.Background(), "x"); err != nil {
+		t.Errorf("a call agy answered and exited 0 from failed: %v", err)
 	}
 }

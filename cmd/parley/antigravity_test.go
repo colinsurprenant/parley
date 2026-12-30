@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -138,6 +139,35 @@ func TestAntigravityRefusesAConversationNobodyHasOpen(t *testing.T) {
 		t.Fatalf("exited %d: %s", res.code, res.stderr)
 	}
 	noLockTaken(t, stateDir, "agy-a")
+}
+
+// TestASecondAntigravityPumpRefusesToStart: the primer tells a session to start its
+// pump again when in doubt, and two would deliver everything twice.
+func TestASecondAntigravityPumpRefusesToStart(t *testing.T) {
+	args := agyArgs("file:"+filepath.Join(resolvedTempDir(t), "chat.ndjson"), t.TempDir())
+	agy := newFakeAgy(t)
+	agy.open(t)
+	args = append(args, "--agy-bin", agy.bin)
+	first := exec.Command(binary(t), args...)
+	first.Env = agy.env
+	stderr, err := first.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = first.Process.Kill()
+		_ = first.Wait()
+	})
+	// Printed once the lock is held.
+	if line, err := bufio.NewReader(stderr).ReadString('\n'); err != nil || !strings.Contains(line, "into conversation "+agyConversation) {
+		t.Fatalf("the first pump said %q, %v", line, err)
+	}
+	if res := runParleyEnv(t, agy.env, "", args...); res.code != 2 || strings.Count(res.stderr, "\n") != 1 {
+		t.Fatalf("a second pump exited %d, want 2 and one line: %s", res.code, res.stderr)
+	}
 }
 
 func TestAntigravityDeliversIntoTheSessionThatRanIt(t *testing.T) {
