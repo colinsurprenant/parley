@@ -40,7 +40,9 @@ nothing has been posted by then, and it fails with exit 1. Once the post has bee
 written it is never tried again. If the connection ends, or the server goes quiet,
 before the answer, the server may have taken the post or not, and `send` fails with
 exit 1 and `the message may or may not have been posted`: find out whether it
-arrived before sending it again. Any other failure posted nothing.
+arrived before sending it again. Any other failure it reports posted nothing. A
+`send` that is killed before it reports anything, as by a harness that limits how
+long a command may take, may have posted too.
 A `send` made from inside a Codex session cross-checks that session against
 the stream's pump. Codex sets `$CODEX_THREAD_ID` in every model shell; when it
 is set, the stream has a Codex thread record (below), and the two differ,

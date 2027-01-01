@@ -1114,3 +1114,14 @@ func TestTheFileStreamCannotSendANoticeSoALineTripOverItIsQuiet(t *testing.T) {
 		t.Fatalf("the notice log reads %q, want nothing", log.String())
 	}
 }
+
+// TestAnAppendThatWroteNothingPostedNothing: a full disk is a plain failure, and a
+// line cut short is one nobody can vouch for.
+func TestAnAppendThatWroteNothingPostedNothing(t *testing.T) {
+	for n, unknown := range map[int]bool{0: false, 1: true} {
+		err := appendError("chat.ndjson", n, syscall.ENOSPC)
+		if errors.Is(err, stream.ErrOutcomeUnknown) != unknown || !errors.Is(err, syscall.ENOSPC) {
+			t.Errorf("a write that failed after %d byte(s) returned %v, want unknown outcome %v", n, err, unknown)
+		}
+	}
+}

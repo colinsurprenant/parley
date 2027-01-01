@@ -221,7 +221,9 @@ func TestServerExitsWithErgosStatus(t *testing.T) {
 }
 
 // startServer runs `parley server` in the background and returns it with its
-// stderr, once ergo has written its pid.
+// stderr, once ergo has written its pid. A test that ends without stopping it has it
+// stopped the way a person would, which is what takes its ergo with it; the kill is
+// for one that does not listen.
 func startServer(t *testing.T, records string, args ...string) (*exec.Cmd, *syncBuffer, <-chan error) {
 	t.Helper()
 	cmd := exec.Command(binary(t), append([]string{"server"}, args...)...)
@@ -230,8 +232,19 @@ func startServer(t *testing.T, records string, args ...string) (*exec.Cmd, *sync
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start parley server: %v", err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
-	done := joinCmd(cmd)
+	done, exited := make(chan error, 1), make(chan struct{})
+	go func() {
+		done <- cmd.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		select {
+		case <-exited:
+		case <-time.After(childDeadline):
+			_ = cmd.Process.Kill()
+		}
+	})
 	deadline := time.Now().Add(childDeadline)
 	for {
 		if b, err := os.ReadFile(filepath.Join(records, "pid")); err == nil && strings.HasSuffix(string(b), "\n") {

@@ -527,6 +527,30 @@ func TestASendCutOffIsNeitherRepeatedNorCalledAFailure(t *testing.T) {
 	}
 }
 
+// TestASendThatNeverWentOutSaysSo: a failure before the first byte is a plain one,
+// so that the sender may try again.
+func TestASendThatNeverWentOutSaysSo(t *testing.T) {
+	srv := startErgo(t, testHistory)
+	a := newStream(t, srv, fmtChannel(t), "alpha")
+	mustSend(t, a, "before")
+	c := heldConn(t, a)
+	// Another write has the connection, and the caller's time runs out behind it.
+	c.wsem <- struct{}{}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := a.Send(ctx, "never written")
+	<-c.wsem
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, stream.ErrOutcomeUnknown) {
+		t.Errorf("a send that wrote nothing returned %v, want the deadline and a known outcome", err)
+	}
+
+	c.fail(errors.New("gone"))
+	var unsent *unsentError
+	if _, err := c.request(testContext(t), nil); !errors.As(err, &unsent) {
+		t.Errorf("a request on a dead connection returned %v, want it marked as unsent", err)
+	}
+}
+
 // relay stands between a stream and its server, to lose a connection at a chosen
 // point.
 type relay struct {

@@ -193,9 +193,8 @@ func (s *Stream) Send(ctx context.Context, body string) (_ stream.Message, err e
 			start++
 		}
 	}
-	if _, err := f.Write(out); err != nil {
-		// Part of the line may be in the file, and the next writer closes it.
-		return stream.Message{}, fmt.Errorf("%w (file stream: append to %s: %w)", stream.ErrOutcomeUnknown, s.path, err)
+	if n, err := f.Write(out); err != nil {
+		return stream.Message{}, appendError(s.path, n, err)
 	}
 	// The flock is advisory and a stock `>>` takes none, so a line appended
 	// between the Stat and the write moves where this one landed. The write is
@@ -206,6 +205,17 @@ func (s *Stream) Send(ctx context.Context, body string) (_ stream.Message, err e
 		start = end - int64(len(line))
 	}
 	return stream.Message{ID: strconv.FormatInt(start, 10), Author: s.nick, TS: now, Body: body}, nil
+}
+
+// appendError is what a Send returns whose write failed after n bytes. With none
+// nothing was posted. With some, part of the line is in the file, and the next
+// writer closes it: a reader may then see the message or may not.
+func appendError(path string, n int, err error) error {
+	err = fmt.Errorf("file stream: append to %s: %w", path, err)
+	if n == 0 {
+		return err
+	}
+	return fmt.Errorf("%w (%w)", stream.ErrOutcomeUnknown, err)
 }
 
 // lockedForAppend returns the file with its exclusive lock held, reopening if

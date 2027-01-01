@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"io"
 	"net"
 	"os"
@@ -141,8 +142,13 @@ func TestEveryFrontOutlivesAServerRestart(t *testing.T) {
 		} else if err := f.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 			t.Errorf("parley %s was gone: %v", verb, err)
 		}
-		if err := f.cmd.Wait(); err != nil {
-			t.Errorf("parley %s ended with %v\nstderr: %s", verb, err, f.stderr.String())
+		select {
+		case err := <-joinCmd(f.cmd):
+			if err != nil {
+				t.Errorf("parley %s ended with %v\nstderr: %s", verb, err, f.stderr.String())
+			}
+		case <-time.After(childDeadline):
+			t.Errorf("parley %s did not end within %s\nstderr: %s", verb, childDeadline, f.stderr.String())
 		}
 	}
 	stopServer(t, server, serverErr, done)
@@ -198,13 +204,13 @@ func cutAfterPost(t *testing.T, addr string) string {
 			}
 			var posted atomic.Bool
 			go func() {
-				buf := make([]byte, 64<<10)
+				in := bufio.NewReader(client)
 				for {
-					n, err := client.Read(buf)
-					if strings.Contains(string(buf[:n]), "PRIVMSG") {
+					l, err := in.ReadString('\n')
+					if strings.Contains(l, "PRIVMSG") {
 						posted.Store(true)
 					}
-					if _, werr := server.Write(buf[:n]); err != nil || werr != nil {
+					if _, werr := io.WriteString(server, l); err != nil || werr != nil {
 						return
 					}
 				}

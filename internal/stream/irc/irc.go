@@ -333,10 +333,14 @@ func (s *Stream) Send(ctx context.Context, body string) (stream.Message, error) 
 		}
 		return append(out, line{command: "BATCH", params: []string{"-" + batchID}})
 	})
-	// From the moment the request is made the message may be on the wire, and a
-	// connection that ends, a server that goes quiet or a caller that gives up
-	// says nothing about whether the server took it. That is reported as what it
-	// is and never retried: a second attempt could be a second post.
+	// From its first byte the message may be on the wire, and a connection that
+	// ends, a server that goes quiet or a caller that gives up says nothing about
+	// whether the server took it. That is reported as what it is and never retried:
+	// a second attempt could be a second post.
+	var unsent *unsentError
+	if errors.As(err, &unsent) {
+		return stream.Message{}, err
+	}
 	if err != nil {
 		return stream.Message{}, fmt.Errorf("%w (%w)", stream.ErrOutcomeUnknown, err)
 	}

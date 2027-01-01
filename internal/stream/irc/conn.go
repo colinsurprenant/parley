@@ -857,6 +857,13 @@ func watchCancel(ctx context.Context, expire func()) func() {
 	}
 }
 
+// unsentError marks a request that failed before any of it was written, which is
+// what lets Send say that a message was not posted.
+type unsentError struct{ err error }
+
+func (e *unsentError) Error() string { return e.err.Error() }
+func (e *unsentError) Unwrap() error { return e.err }
+
 // deadlineErr reports the context's own error when it is what ended an I/O
 // call, and nil when it is not. The sockets are armed at the caller's deadline
 // so that a late call is refused before any byte moves, but the socket's timer
@@ -1077,7 +1084,7 @@ func (c *conn) arrivals() <-chan struct{} {
 // connection dying ends the wait too.
 func (c *conn) request(ctx context.Context, build func(label string) []line) ([]line, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, &unsentError{err}
 	}
 	label := strconv.FormatUint(c.labels.Add(1), 36)
 	w := &waiter{done: make(chan struct{})}
@@ -1085,7 +1092,7 @@ func (c *conn) request(ctx context.Context, build func(label string) []line) ([]
 	if c.err != nil {
 		err := c.err
 		c.mu.Unlock()
-		return nil, err
+		return nil, &unsentError{err}
 	}
 	c.waiters[label] = w
 	c.mu.Unlock()
@@ -1158,10 +1165,11 @@ func (c *conn) drop(label string) {
 // writeLines writes whole lines, serialized against every other writer. The
 // deadline is the caller's when it has one and writeTimeout otherwise: a write
 // that cannot finish inside what the caller asked for is not one to keep the
-// socket for, and a caller with no deadline of its own still gets a ceiling.
+// socket for, and a caller with no deadline of its own still gets a ceiling. An
+// error that matches unsentError says that not one byte went out.
 func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return &unsentError{err}
 	}
 	var b strings.Builder
 	for _, l := range lines {
@@ -1172,7 +1180,7 @@ func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 	case c.wsem <- struct{}{}:
 		defer func() { <-c.wsem }()
 	case <-ctx.Done():
-		return ctx.Err()
+		return &unsentError{ctx.Err()}
 	}
 	deadline := time.Now().Add(writeTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
@@ -1181,7 +1189,7 @@ func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 	if err := c.nc.SetWriteDeadline(deadline); err != nil {
 		// Only a closed socket refuses one: the connection ended since the caller
 		// last looked.
-		return &lostError{fmt.Errorf("irc: %w", err)}
+		return &unsentError{&lostError{fmt.Errorf("irc: %w", err)}}
 	}
 	// A context with no deadline still has to be able to interrupt a write that
 	// is going nowhere. The watch is joined by this defer, which runs before
