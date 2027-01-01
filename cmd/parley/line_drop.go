@@ -346,9 +346,9 @@ func workdirMoved(workdir string) string {
 	case errors.Is(err, fs.ErrNotExist):
 		return ""
 	case err != nil:
-		return fmt.Sprintf("its working directory %s cannot be resolved (%v)", workdir, err)
+		return fmt.Sprintf("its working directory %s cannot be resolved (%s)", workdir, printable(err.Error()))
 	case now != filepath.Clean(workdir):
-		return fmt.Sprintf("its working directory %s now resolves to %s: a directory on the way, or the working directory, was replaced by a link or moved, so what is behind the recorded path is not shown to be the line's", workdir, now)
+		return fmt.Sprintf("its working directory %s now resolves to %s: a directory on the way, or the working directory, was replaced by a link or moved, so what is behind the recorded path is not shown to be the line's", workdir, printable(now))
 	}
 	return ""
 }

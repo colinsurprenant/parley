@@ -41,8 +41,11 @@ func cmdVersion(args []string) error {
 const revisionShort = 7
 
 // versionLine is the line `parley version` prints: "parley <module version>
-// rev <short revision> <go version>". The module version is "(devel)" for a
-// build made from a checkout, as the toolchain stamps it; the revision is the
+// rev <short revision> <go version>". The module version is as the
+// toolchain stamps it: for a build made from a checkout, the tag of a tagged
+// commit and a pseudo-version for any other, with "+dirty" after it when the work
+// tree had uncommitted changes, and "(devel)" for a build that carries no version
+// control stamp (one made with -buildvcs=false, for example); the revision is the
 // first 7 characters of the commit the build was made at, with "-modified"
 // after it when the work tree had uncommitted changes, and "unknown" for a build
 // that carries none (made outside a checkout, or with -buildvcs=false). A nil bi

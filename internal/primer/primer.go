@@ -456,7 +456,7 @@ func invocation(front Front, skill string) string {
 // every form ends with.
 const codexBuildText = "Unless a writable root in your launch config (.codex/config.toml in your worktree) or, when that " +
 	"lists none, in your global Codex config ($CODEX_HOME/config.toml, else ~/.codex/config.toml) is the target repo's git " +
-	"directory, `git add`, `git commit`, `git merge` and `git reset` are refused here with Operation not permitted, " +
+	"directory, `git add`, `git commit`, `git merge`, `git rebase` and `git reset` are refused here with Operation not permitted, " +
 	"because your worktree's git directory is inside the target repo's, outside this sandbox: ask for escalation for " +
 	"each of them directly, rather than trying it in the sandbox first."
 
@@ -480,7 +480,7 @@ const codexBuildText = "Unless a writable root in your launch config (.codex/con
 // its cap.
 const codexLineText = "Unless a writable root in your launch config (.codex/config.toml in your working directory) or, when that " +
 	"lists none, in your global Codex config ($CODEX_HOME/config.toml, else ~/.codex/config.toml) is your working directory's git " +
-	"directory, `git add`, `git commit`, `git merge` and `git reset` are refused here with Operation not permitted, " +
+	"directory, `git add`, `git commit`, `git merge`, `git rebase` and `git reset` are refused here with Operation not permitted, " +
 	"because Codex keeps a working directory's git directory read-only in its sandbox: ask for escalation for each of them " +
 	"directly, rather than trying it in the sandbox first."
 

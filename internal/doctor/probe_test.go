@@ -71,13 +71,24 @@ func waitGone(t *testing.T, pid int, what string) {
 // launcher alone, which would leave the child running.
 func TestAProbeThatHangsTakesItsWholeProcessGroupAtTheTimeout(t *testing.T) {
 	bin, childPID := launcherWithChild(t, "wait")
-	start := time.Now()
-	_, _, err := probeFor(context.Background(), 300*time.Millisecond, bin, "--version")
-	if err == nil {
-		t.Fatal("a probe that hung returned no error")
-	}
-	if took := time.Since(start); took > 10*time.Second {
-		t.Fatalf("the probe took %s against a 300ms bound", took)
+	// A busy machine can take longer than a short bound to start the launcher's
+	// shell, and a probe stopped before the launcher named its child says nothing
+	// about the child: it is run again with twice the bound.
+	for bound := 300 * time.Millisecond; ; bound *= 2 {
+		start := time.Now()
+		_, _, err := probeFor(context.Background(), bound, bin, "--version")
+		if err == nil {
+			t.Fatal("a probe that hung returned no error")
+		}
+		if took := time.Since(start); took > bound+10*time.Second {
+			t.Fatalf("the probe took %s against a bound of %s", took, bound)
+		}
+		if raw, _ := os.ReadFile(filepath.Join(filepath.Dir(bin), "child-pid")); strings.HasSuffix(string(raw), "\n") {
+			break
+		}
+		if bound > 10*time.Second {
+			t.Fatalf("the launcher did not name its child within %s", bound)
+		}
 	}
 	waitGone(t, childPID(), "the child of the hung launcher")
 }

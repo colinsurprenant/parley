@@ -243,7 +243,7 @@ writes the ledger. Inside the sandbox those fail with `Operation not permitted`,
 and the peer's `git commit` and `director emit` then go through Codex's own
 approval (`on-request`): the peer asks, and you approve each one at its terminal.
 A Codex peer's primer tells it to ask for escalation for `git add`, `git commit`,
-`git merge` and `git reset` directly instead of trying them in the sandbox first,
+`git merge`, `git rebase` and `git reset` directly instead of trying them in the sandbox first,
 unless a writable root in its launch config (`.codex/config.toml` in its
 worktree) or, when that lists none, in its global Codex config
 (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) is the target's git
