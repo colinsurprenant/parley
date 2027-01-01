@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/colinsurprenant/parley/internal/state"
 )
@@ -51,8 +52,8 @@ func excludeFileOf(ctx context.Context, workdir string) (path, note string) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(workdir, path)
 	}
-	if hasControl(path) {
-		return "", fmt.Sprintf("no exclude line added: the exclude file of the repository %s is in is %q, and a path that holds a control character is not recorded", workdir, path)
+	if hasControl(path) || !utf8.ValidString(path) {
+		return "", fmt.Sprintf("no exclude line added: the exclude file of the repository %s is in is %q, and a path that holds a control character or is not valid UTF-8 is not recorded", workdir, path)
 	}
 	return filepath.Clean(path), ""
 }
@@ -66,13 +67,13 @@ func excludeFileOf(ctx context.Context, workdir string) (path, note string) {
 func defaultWorkdir(ctx context.Context) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "", cfgErrf("--workdir is not given and the current directory cannot be found (%v): pass --workdir <absolute dir>", err)
+		return "", cfgErrf("--workdir is not given and the current directory cannot be found (%s): pass --workdir <absolute dir>", printable(err.Error()))
 	}
 	shown := printable(cwd)
 	args := append(append([]string(nil), wtGitFlags...), "rev-parse", "--show-toplevel")
 	out, _, err := runGit(ctx, cwd, gitEnv(), args, args[len(wtGitFlags):])
 	if err != nil {
-		return "", cfgErrf("--workdir is not given, and the current directory %s is not the top of a git repository (%s): pass --workdir <absolute dir>", shown, firstLine(err.Error()))
+		return "", cfgErrf("--workdir is not given, and the current directory %s is not the top of a git repository (%s): pass --workdir <absolute dir>", shown, printable(err.Error()))
 	}
 	top := strings.TrimSuffix(out, "\n")
 	if top == "" {

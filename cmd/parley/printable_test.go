@@ -127,6 +127,16 @@ func TestAPathGitNamesIsQuotedInARefusal(t *testing.T) {
 	t.Chdir(filepath.Join(repo, "sub"))
 	_, err = defaultWorkdir(ctx)
 	got["the current directory"] = err.Error()
+	if os.Geteuid() != 0 {
+		// git cannot be started in a directory that cannot be reached, and the
+		// error is then Go's, which names it.
+		if err := os.Chmod(repo, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(repo, 0o755) })
+		_, err = defaultWorkdir(ctx)
+		got["a current directory that cannot be reached"] = err.Error()
+	}
 	for name, text := range got {
 		if hasControl(text) {
 			t.Errorf("%s: a control character reaches the terminal: %q", name, text)
@@ -134,6 +144,31 @@ func TestAPathGitNamesIsQuotedInARefusal(t *testing.T) {
 		if !strings.Contains(text, `\x1b[31mred`) {
 			t.Errorf("%s: got %s, want it to name the path, quoted", name, text)
 		}
+	}
+}
+
+// TestAnExcludePathJSONWouldRewriteIsNotRecorded: the exclude file's path goes into
+// line.json, where encoding/json would replace a byte that is not valid UTF-8, and
+// line drop would then look for the line in another file.
+func TestAnExcludePathJSONWouldRewriteIsNotRecorded(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "bad\xffname")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Skipf("this filesystem refuses a name that is not valid UTF-8: %v", err)
+	}
+	wt := filepath.Join(root, "wt")
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"},
+		{"worktree", "add", "-q", "--detach", wt},
+	} {
+		if out, err := gitOut(t, repo, args...); err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	path, note := excludeFileOf(context.Background(), wt)
+	if path != "" || !strings.Contains(note, `bad\xffname`) || !strings.Contains(note, "not valid UTF-8") {
+		t.Errorf("excludeFileOf = %q, %q; want no path and a note that says why", path, note)
 	}
 }
 
