@@ -656,7 +656,7 @@ above". On the codex front the build form carries one more paragraph than the
 table's, ahead of the paragraph about the pump that both end with: a build peer's
 worktree is registered inside the target's git directory, which its sandbox does
 not write, so it is told to ask for escalation for `git add`, `git commit`,
-`git merge` and `git reset` directly instead of trying them in the sandbox
+`git merge`, `git rebase` and `git reset` directly instead of trying them in the sandbox
 first, unless a writable root in its launch config (`.codex/config.toml` in its
 worktree) or, when that lists none, in its global Codex config
 (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) is the target's git
@@ -962,7 +962,7 @@ registered nick steers the line, and nothing in the session. The codex form
 carries one more paragraph, ahead of the paragraph about the pump, in the place
 the build form's git paragraph holds, and in its words for a session's own
 working directory: Codex keeps the working directory's git directory read-only in its sandbox, so
-`git add`, `git commit`, `git merge` and `git reset` are refused there with
+`git add`, `git commit`, `git merge`, `git rebase` and `git reset` are refused there with
 Operation not permitted, unless a writable root in its launch config
 (`.codex/config.toml` in its working directory) or, when that lists none, in its global
 Codex config is that git directory itself; the session asks for escalation for
@@ -1326,14 +1326,19 @@ through.
 
 `parley version` prints one line, `parley <version> rev <revision> <go version>`,
 from the build information the Go toolchain stamped into the binary: the module
-version (`(devel)` for a build made from a checkout), the first 7 characters of
-the commit it was built at, with `-modified` after them when the work tree had
-uncommitted changes (`unknown` when the build carries no revision), and the Go
-version. `parley --version` and `parley -version` print the same. For every verb,
-`-h` and `--help` print its usage on stdout and exit 0; a flag error prints on
-stderr and exits 2. The exit codes are 0 for success, 1 for a runtime error and 2
-for a configuration error, and `parley server` ends with ergo's own status when
-ergo exits non-zero.
+version (for a build made from a checkout, the tag of a tagged commit and a
+pseudo-version for any other, with `+dirty` after it when the work tree had
+uncommitted changes, or `(devel)` when it was built without a version control
+stamp, as with `-buildvcs=false`; for `go install ...@<version>`, the version it
+installed), the first 7 characters of the commit it was built at, with `-modified`
+after them when the work tree had uncommitted changes (`unknown` when the build
+carries no revision, as after `go install ...@<version>`), and the Go version. Go
+does not read a linked worktree's own commit, so the line of a build made in one
+does not say which code it was built from. `parley --version` and
+`parley -version` print the same. For every verb, `-h` and `--help` print its
+usage on stdout and exit 0; a flag error prints on stderr and exits 2. The exit
+codes are 0 for success, 1 for a runtime error and 2 for a configuration error,
+and `parley server` ends with ergo's own status when ergo exits non-zero.
 
 ## The skills
 

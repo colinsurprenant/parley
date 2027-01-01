@@ -2065,7 +2065,14 @@ func TestWaitDoesNotQueueBehindAHandshake(t *testing.T) {
 	srv.pause(t)
 	stuck := make(chan error, 1)
 	go func() { stuck <- sendErr(a, context.Background(), "into a handshake that never finishes") }()
-	time.Sleep(300 * time.Millisecond)
+	// The send has to be the one in the handshake before the wait starts, or the
+	// wait would run its own and never contend. A call with no connection to use
+	// holds sem from just before it dials until the handshake ends.
+	for deadline := time.Now().Add(10 * time.Second); len(a.sem) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the send never started its handshake")
+		}
+	}
 
 	const (
 		timeout  = 300 * time.Millisecond

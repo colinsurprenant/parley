@@ -259,7 +259,7 @@ against Antigravity CLI 1.6.6 on a live model, on macOS.
    reaches at once. Each approval prompt in this terminal stops the run until you
    answer it, because the pump delivers between Codex turns only. Codex keeps a
    working directory's git directory read-only in its sandbox, so `git add`, `git commit`,
-   `git merge` and `git reset` are refused there; the primer tells the session to
+   `git merge`, `git rebase` and `git reset` are refused there; the primer tells the session to
    ask for escalation for each, and each is an approval prompt here. Check that
    `/status` shows `workspace-write` and network on, then type `$parley-line`.
 

@@ -642,13 +642,17 @@ verbs:
            for that id says to run it
   version  print one line, "parley <version> rev <revision> <go version>", from
            the build information the Go toolchain stamped into the binary: the
-           module version ((devel) for a build made from a checkout), the first
-           7 characters of the commit it was built at with -modified after them
-           when the work tree had uncommitted changes (unknown when the build
-           carries no revision), and the Go version. parley --version and
-           parley -version print the same. For every verb, -h and --help print
-           its usage on stdout and exit 0; a flag error prints on stderr and
-           exits 2
+           module version (from a checkout, the tag of a tagged commit and a
+           pseudo-version for any other, with +dirty after it when the work tree
+           had uncommitted changes, or (devel) when it was built without a
+           version control stamp; from go install ...@<version>, that version),
+           the first 7 characters of the commit it was built at with -modified
+           after them when the work tree had uncommitted changes (unknown when
+           the build carries no revision, as after go install ...@<version>),
+           and the Go version.
+           parley --version and parley -version print the same. For every verb,
+           -h and --help print its usage on stdout and exit 0; a flag error
+           prints on stderr and exits 2
 
 skills:
   primer and channel take --skill build|table|line, build by default. build

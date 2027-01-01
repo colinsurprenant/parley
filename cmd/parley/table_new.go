@@ -557,7 +557,7 @@ func checkTargetTracks(ctx context.Context, target, marker, verb, where string) 
 	}
 	top := strings.TrimSpace(out)
 	if resolveExisting(top) != resolveExisting(target) {
-		return cfgErrf("--target %q is not the root of its checkout (the root is %s)", target, top)
+		return cfgErrf("--target %q is not the root of its checkout (the root is %s)", target, printable(top))
 	}
 	// Two questions, because a pathspec that goes below .codex makes ls-tree list
 	// what is in it instead of the entry for .codex itself.
@@ -963,14 +963,14 @@ func writeNewFileWithin(root, what, path string, data []byte, mode os.FileMode) 
 func checkParentIn(root, what, path string) error {
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
-		return fmt.Errorf("resolve %s: %w", root, err)
+		return fmt.Errorf("resolve %s: %s", root, printable(err.Error()))
 	}
 	realParent, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil {
-		return fmt.Errorf("resolve %s: %w", filepath.Dir(path), err)
+		return fmt.Errorf("resolve %s: %s", filepath.Dir(path), printable(err.Error()))
 	}
 	if rel, err := filepath.Rel(realRoot, realParent); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return fmt.Errorf("refusing to write %s: its directory resolves to %s, outside %s %s", path, realParent, what, realRoot)
+		return fmt.Errorf("refusing to write %s: its directory resolves to %s, outside %s %s", path, printable(realParent), what, printable(realRoot))
 	}
 	return nil
 }
@@ -1256,7 +1256,7 @@ func (p *tablePlan) runbook(r *tableRun) string {
 	if r.sheet != "" {
 		next("Fill in the sheet, which names the seats, the question and its scope, at %s, then open the table with this one line in the channel:", sheet)
 	} else {
-		next("No sheet template was found at ~/.claude/skills/parley-table/sheet.md or ~/.agents/skills/parley-table/sheet.md (run %s, or sh skills/install.sh from a parley checkout, to link them; a dangling link or a directory of your own at those paths has to be cleared first). Copy skills/parley-table/sheet.md from a parley checkout to %s, fill it in, then open the table with this one line in the channel:", doctor.InstallLine, sheet)
+		next("No sheet template was found: neither ~/.claude/skills/parley-table nor ~/.agents/skills/parley-table holds a sheet.md file (run %s, or sh skills/install.sh from a parley checkout, to link them; a dangling link or a directory of your own at either of those two paths has to be moved aside first). Copy skills/parley-table/sheet.md from a parley checkout to %s, fill it in, then open the table with this one line in the channel:", doctor.InstallLine, sheet)
 	}
 	cmd("TABLE " + p.id + " " + sheet)
 	fmt.Fprintf(&b, "\nWhen it is over: %s table end %s --state-dir %s\n", q(p.self), p.id, q(p.base))
