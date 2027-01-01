@@ -24,8 +24,9 @@ type Option func(*Stream)
 // KeepConnected makes the stream outlive its server, which is what a front needs:
 // once the server has answered a read, a connection that is lost is dialed again
 // until it is back, for as long as the caller's context allows, and a read that had
-// nothing to return yet is made again. logf is told once when an outage begins and
-// once when it is over.
+// nothing to return yet is made again. logf is told once when a call starts to wait
+// and once when a read completes after it; a call that finds its connection dead and
+// replaces it at the first try has not waited, and says nothing.
 //
 // Three things still end the call. A first connection that fails, or a first read
 // that gets no answer, because a wrong port or a server this adapter cannot use
@@ -68,8 +69,8 @@ var errClosed = errors.New("irc: stream is closed")
 // every call that is waiting for one.
 type outage struct {
 	mu sync.Mutex
-	// up is set by the first read that completes, or that gets a page before it is
-	// cut short, and stays set.
+	// up is set by the first page of history the server answers with, and stays
+	// set.
 	up bool
 	// since is when the current outage began, and zero when there is none. The
 	// outage is over when a read completes, not when a dial does: a server that
@@ -180,9 +181,10 @@ func (s *Stream) dialWithin(ctx context.Context) (*conn, error) {
 // nextDelay is the wait after the one that was d.
 func nextDelay(d time.Duration) time.Duration { return min(2*d, maxRetryDelay) }
 
-// worked records that the server has given this stream a page of history, which is
-// enough to know that the address and the account are right and that what comes
-// after is an outage. A read cut short says that much and no more.
+// worked records that the server has given this stream a page of history, an empty
+// one included, which is enough to know that the address and the account are right
+// and that what comes after is an outage. It does not end one: that takes a read
+// that completes.
 func (s *Stream) worked() {
 	s.out.mu.Lock()
 	defer s.out.mu.Unlock()
@@ -194,9 +196,9 @@ func (s *Stream) worked() {
 func (s *Stream) answered() {
 	s.out.mu.Lock()
 	defer s.out.mu.Unlock()
-	up, since := s.out.up, s.out.since
-	s.out.up, s.out.since = true, time.Time{}
-	if up && !since.IsZero() {
+	since := s.out.since
+	s.out.since = time.Time{}
+	if !since.IsZero() {
 		s.logf("connected to %s again after %s", s.spec.Addr, time.Since(since).Round(100*time.Millisecond))
 	}
 }

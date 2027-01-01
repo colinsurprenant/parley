@@ -157,10 +157,12 @@ func TestAWaitOutlivesTwoRestarts(t *testing.T) {
 		log.waitFor(t, 2*n+1)
 		srv.start(t)
 		log.waitFor(t, 2*n+2)
+		c := heldConn(t, a)
+		asked := c.labels.Load()
 		// The session's own post is not delivered back to it, so the Wait goes on,
 		// from a position in this history that the next restart takes away.
 		mustSend(t, newStream(t, srv, channel, "alpha"), "its own")
-		time.Sleep(300 * time.Millisecond)
+		waitAnswered(t, c, asked)
 	}
 	mustSend(t, newStream(t, srv, channel, "beta"), "after the restarts")
 	got := <-done
@@ -536,7 +538,7 @@ type relay struct {
 	// cutAt closes the relay and every connection through it when this many
 	// CHATHISTORY requests have been made, before the last one is passed on.
 	cutAt, asked int
-	// posts counts the messages that have been passed on whole.
+	// posts counts the messages passed on whole.
 	posts int
 }
 
@@ -608,12 +610,13 @@ func (r *relay) forward(c *relayed) {
 				return
 			}
 		}
-		io.WriteString(c.server, l)
+		// Counted first: whoever sees the post must find it counted.
 		if strings.HasPrefix(l, "BATCH -") {
 			r.mu.Lock()
 			r.posts++
 			r.mu.Unlock()
 		}
+		io.WriteString(c.server, l)
 	}
 }
 
@@ -668,6 +671,49 @@ func TestPagesInHandAreNotHeldThroughAnOutage(t *testing.T) {
 			// The server answered, so what follows is an outage and is waited out.
 			if _, _, err := a.Wait(testContext(t), next, 300*time.Millisecond, 0); err != nil {
 				t.Errorf("the next Wait ended with %v, want it to wait for the server", err)
+			}
+		})
+	}
+}
+
+// TestAFirstReadThatGotOneAnswerIsAnOutageAfterIt: the server answered, so the
+// address and the account are right, whatever the answer held and wherever the read
+// was when the connection went.
+func TestAFirstReadThatGotOneAnswerIsAnOutageAfterIt(t *testing.T) {
+	srv := startErgoWith(t, testHistory, 3)
+	channel := fmtChannel(t)
+	b := newStream(t, srv, channel, "beta")
+	for i := range 7 {
+		mustSend(t, b, fmt.Sprintf("message %d", i))
+	}
+	for _, tc := range []struct {
+		name, nick string
+		saved      bool
+	}{
+		{"back from the newest", "gamma", false},
+		{"nothing after a cursor", "delta", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := startRelay(t, srv.Addr)
+			through := &ergoServer{Addr: r.l.Addr().String(), State: t.TempDir()}
+			// The front's last run, which left the nick in the channel: its first read
+			// now finds nothing new, not even its own arrival.
+			last := newStream(t, through, channel, tc.nick)
+			_, cursor := mustRead(t, last, "")
+			last.Close()
+			if !tc.saved {
+				cursor = ""
+			}
+			r.cutAfter(2)
+			a := openWith(t, through, channel, tc.nick, KeepConnected(t.Logf))
+			msgs, next, err := a.Wait(testContext(t), cursor, 400*time.Millisecond, 0)
+			if err != nil || len(msgs) != 0 || next != cursor {
+				t.Errorf("the first Wait returned (%q, %q, %v), want it to wait for the server", bodies(msgs), next, err)
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.asked < r.cutAt {
+				t.Errorf("the read ended before its second request")
 			}
 		})
 	}

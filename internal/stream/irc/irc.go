@@ -436,9 +436,6 @@ func (s *Stream) Read(ctx context.Context, cursor stream.Cursor) ([]stream.Messa
 			s.answered()
 			return msgs, next, err
 		}
-		if isLost(err) && next != "" && next != cursor {
-			s.worked()
-		}
 		// What a read cut short did collect is handed over now: the history it
 		// came from may not be there after the outage, and the next call is the
 		// one that waits for the server.
@@ -481,6 +478,7 @@ func (s *Stream) readHistory(ctx context.Context, c *conn) ([]stream.Message, st
 	if err != nil {
 		return nil, "", err
 	}
+	s.worked()
 	out := p.msgs
 	// The newest page is the first one read, so the position to resume from is
 	// settled here; the pages behind it are older and move nothing. A page with
@@ -538,6 +536,7 @@ func (s *Stream) readAfter(ctx context.Context, c *conn, cursor stream.Cursor) (
 	if err != nil {
 		return nil, cursor, err
 	}
+	s.worked()
 	if p.items == 0 && !p.end {
 		// A short page is a page the server marks as the end of the history,
 		// and an empty one is the shortest there is. Without that mark it is

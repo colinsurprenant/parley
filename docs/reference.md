@@ -181,10 +181,12 @@ no TLS and no certificate to make, and a remote server is out of scope.
 
 The four fronts (`channel`, `codex`, `opencode`, `antigravity`) outlive the server.
 Once a front has read the channel, a connection that is lost is dialed again until
-it is back, first after 100 ms and then at twice the wait each time, up to 5
-seconds, with one line on stderr when the wait begins and one when it is over. The
-server's history does not survive it, so for a front that had a place in the
-channel the first delivery read after a restart opens with the `[parley] gap:` line.
+it is back, waiting 100 ms and then twice as long each time, up to 5 seconds, with
+one line on stderr when the wait begins and one when it is over. A front that was
+busy, and finds at its next read that the server is back already, has not waited and
+says nothing. The server's history does not survive it, so for a front that had a
+place in the channel the first delivery read after a restart opens with the
+`[parley] gap:` line.
 Only a lost connection is waited for, and a server that stops answering on one
 counts as lost: a first connection that fails ends the front at once, and so does a
 reply that refuses it, such as a refused login. `parley wait` is one call and not a

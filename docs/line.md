@@ -737,13 +737,14 @@ follows is the detail behind these steps.
 A stop ends every connection at once. The sessions keep running, with their
 conversations, and hear nothing until the server is back:
 
-- **A session's parley process** says on stderr that it lost the connection, and
-  dials again until the server answers: after 100 ms, then twice as long each time,
-  up to 5 seconds. Then it says that it is connected again, and for how long it was
-  not. For a pump that is its terminal; a Claude Code session's are in Claude Code's
-  own log of the server, and `/mcp` goes on showing `parley` as connected, since the
-  process never stopped. A breaker that had tripped is still tripped, but what it
-  was holding went with the history.
+- **A session's parley process** dials again until the server answers, waiting 100 ms
+  and then twice as long each time, up to 5 seconds. It says on stderr that it lost
+  the connection, and then that it is connected again and for how long it was not; one
+  that was busy, and finds the server back already, says nothing. For a pump stderr is
+  its terminal; for a Claude Code session it is Claude Code's own log of the server,
+  and `/mcp` goes on showing `parley` as connected, since the process never stopped. A
+  breaker that had tripped is still tripped, but what it was holding went with the
+  history.
 - **What ends a process instead.** An answer from the server that says no, such as a
   refused nick or password, since asking again gets the same answer. And a first
   connection that fails: a channel process or a pump started while the server is
