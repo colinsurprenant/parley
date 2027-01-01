@@ -43,7 +43,7 @@ func KeepConnected(logf func(format string, a ...any)) Option {
 // again when an attempt fails, which is what a one-shot verb needs to ride out a
 // server that is being restarted. Nothing has been written to the channel while
 // there is no connection, so nothing can be repeated by it. logf is told once, when
-// the first attempt fails.
+// the first attempt fails with time left for another.
 func DialFor(d time.Duration, logf func(format string, a ...any)) Option {
 	return func(s *Stream) { s.dialFor, s.logf = d, logf }
 }
@@ -68,7 +68,8 @@ var errClosed = errors.New("irc: stream is closed")
 // every call that is waiting for one.
 type outage struct {
 	mu sync.Mutex
-	// up is set by the first read that completes, and stays set.
+	// up is set by the first read that completes, or that brings messages before
+	// it is cut short, and stays set.
 	up bool
 	// since is when the current outage began, and zero when there is none. The
 	// outage is over when a read completes, not when a dial does: a server that
@@ -81,7 +82,7 @@ type outage struct {
 // nil when the call should try again, having waited out the delay this outage has
 // reached, and otherwise the error the call returns.
 func (s *Stream) retry(ctx context.Context, err error) error {
-	if !s.keep || !isLost(err) {
+	if !s.keep {
 		return err
 	}
 	select {
@@ -89,6 +90,9 @@ func (s *Stream) retry(ctx context.Context, err error) error {
 		// Closing a connection ends what was under way on it, and is no outage.
 		return errClosed
 	default:
+	}
+	if !isLost(err) {
+		return err
 	}
 	// The cause goes in as text: what is returned here is the caller's own
 	// deadline or cancel, and must not read as a lost connection to retry again.
@@ -112,7 +116,15 @@ func (s *Stream) retry(ctx context.Context, err error) error {
 		s.logf("lost the connection to %s (%v); trying again until it is back", s.spec.Addr, err)
 	}
 	s.out.mu.Unlock()
-	t := time.NewTimer(delay)
+	if perr := s.pause(ctx, delay); perr != nil {
+		return fmt.Errorf("%w (%v)", perr, err)
+	}
+	return nil
+}
+
+// pause waits for d, and gives up when the caller does or the stream is closed.
+func (s *Stream) pause(ctx context.Context, d time.Duration) error {
+	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-t.C:
@@ -120,7 +132,7 @@ func (s *Stream) retry(ctx context.Context, err error) error {
 	case <-s.gone:
 		return errClosed
 	case <-ctx.Done():
-		return fmt.Errorf("%w (%v)", ctx.Err(), err)
+		return ctx.Err()
 	}
 }
 
@@ -153,7 +165,13 @@ func (s *Stream) dialWithin(ctx context.Context) (*conn, error) {
 		} else if !expired {
 			last = err
 		}
-		if expired || sleep(bound, delay) != nil {
+		if !expired {
+			err = s.pause(bound, delay)
+			if errors.Is(err, errClosed) {
+				return nil, err
+			}
+		}
+		if expired || err != nil {
 			if cerr := ctx.Err(); cerr != nil {
 				return nil, cerr
 			}
@@ -164,6 +182,15 @@ func (s *Stream) dialWithin(ctx context.Context) (*conn, error) {
 
 // nextDelay is the wait after the one that was d.
 func nextDelay(d time.Duration) time.Duration { return min(2*d, maxRetryDelay) }
+
+// worked records that the server has given this stream messages, which is enough
+// to know that the address and the account are right and that what comes after is
+// an outage. A read cut short says that much and no more.
+func (s *Stream) worked() {
+	s.out.mu.Lock()
+	defer s.out.mu.Unlock()
+	s.out.up = true
+}
 
 // answered records that a read completed: the connection works, and whatever
 // outage there was is over.

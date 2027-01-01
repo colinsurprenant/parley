@@ -608,7 +608,9 @@ func TestPagesInHandAreNotHeldThroughAnOutage(t *testing.T) {
 			a := openWith(t, &ergoServer{Addr: r.l.Addr().String(), State: t.TempDir()}, channel, "alpha", KeepConnected(t.Logf))
 			b := newStream(t, srv, channel, "beta")
 			mustSend(t, b, "first")
-			_, cursor := mustRead(t, a, "")
+			// A position from elsewhere, as a front has from its last run: the read
+			// that is cut short is alpha's first.
+			_, cursor := mustRead(t, b, "")
 			for i := range 7 {
 				mustSend(t, b, fmt.Sprintf("page %d", i))
 			}
@@ -620,6 +622,10 @@ func TestPagesInHandAreNotHeldThroughAnOutage(t *testing.T) {
 			}
 			if elapsed := time.Since(start); elapsed > 5*time.Second {
 				t.Errorf("the page was held for %v", elapsed)
+			}
+			// The server answered, so what follows is an outage and is waited out.
+			if _, _, err := a.Wait(testContext(t), next, 300*time.Millisecond, 0); err != nil {
+				t.Errorf("the next Wait ended with %v, want it to wait for the server", err)
 			}
 		})
 	}
@@ -644,6 +650,66 @@ func TestAServerThatGoesQuietGetsANewConnection(t *testing.T) {
 	msgs, _, err := a.Read(testContext(t), cursor)
 	if b := bodies(msgs); err != nil || len(b) != 1 || b[0] != "said while the line was dead" {
 		t.Errorf("Read returned (%q, %v), want the message, read on a second connection", b, err)
+	}
+}
+
+// TestAMessageInHandOutranksWhatEndedTheConnection: a line nobody can parse ends an
+// idle connection, and the next one brings a message. The line was never in the
+// history, so it is not the message's to answer for.
+func TestAMessageInHandOutranksWhatEndedTheConnection(t *testing.T) {
+	srv := startErgo(t, testHistory)
+	channel := fmtChannel(t)
+	r := startRelay(t, srv.Addr)
+	a := openWith(t, &ergoServer{Addr: r.l.Addr().String(), State: t.TempDir()}, channel, "alpha", KeepConnected(t.Logf))
+	_, cursor := mustRead(t, a, "")
+	r.mu.Lock()
+	first := r.conns[0]
+	r.mu.Unlock()
+
+	type waited struct {
+		msgs []stream.Message
+		err  error
+	}
+	done := make(chan waited, 1)
+	go func() {
+		msgs, _, err := a.Wait(testContext(t), cursor, 10*time.Second, 300*time.Millisecond)
+		done <- waited{msgs, err}
+	}()
+	time.Sleep(200 * time.Millisecond)
+	// Muted, so that the message is not what wakes the wait.
+	first.muted.Store(true)
+	mustSend(t, newStream(t, srv, channel, "beta"), "on the next connection")
+	io.WriteString(first.client, strings.Repeat("x", maxLineLen)+"\r\n")
+	got := <-done
+	if b := bodies(got.msgs); got.err != nil || len(b) != 1 || b[0] != "on the next connection" {
+		t.Errorf("the Wait returned (%q, %v), want the message and no error", b, got.err)
+	}
+}
+
+// TestCloseEndsADialThatIsWaiting, and a call that Close cut off says so whatever
+// the connection said last.
+func TestCloseEndsADialThatIsWaiting(t *testing.T) {
+	a := openWith(t, &ergoServer{Addr: "127.0.0.1:" + freePort(t), State: t.TempDir()}, "#x", "alpha", DialFor(time.Minute, t.Logf))
+	done := make(chan error, 1)
+	go func() {
+		_, err := a.Send(context.Background(), "never")
+		done <- err
+	}()
+	// By now the waits are 1.6 seconds and more.
+	time.Sleep(1600 * time.Millisecond)
+	start := time.Now()
+	a.Close()
+	if err := <-done; !errors.Is(err, errClosed) {
+		t.Errorf("the send returned %v, want errClosed", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("the Close took %v to end the send", elapsed)
+	}
+
+	k := openWith(t, &ergoServer{Addr: "127.0.0.1:1", State: t.TempDir()}, "#x", "alpha", KeepConnected(t.Logf))
+	k.Close()
+	if err := k.retry(context.Background(), errors.New("irc: connection to the server ended")); !errors.Is(err, errClosed) {
+		t.Errorf("a call cut off by Close returns %v, want errClosed", err)
 	}
 }
 

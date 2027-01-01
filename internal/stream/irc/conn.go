@@ -1121,7 +1121,11 @@ func (c *conn) await(ctx context.Context, w *waiter, label string) ([]line, erro
 		}
 		return nil, c.connErr()
 	case <-t.C:
-		return nil, &lostError{fmt.Errorf("irc: the server at %s took the request but did not answer label %s within %s", c.addr, label, replyTimeout)}
+		// Given up as well as reported: the socket still looks alive, and whoever
+		// used it next would wait as long for nothing.
+		err := &lostError{fmt.Errorf("irc: the server at %s took the request but did not answer label %s within %s", c.addr, label, replyTimeout)}
+		c.fail(err)
+		return nil, err
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}

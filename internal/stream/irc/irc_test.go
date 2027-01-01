@@ -743,6 +743,9 @@ func TestASilentServerDoesNotHangARequest(t *testing.T) {
 	if elapsed > 5*time.Second {
 		t.Errorf("the send took %v to give up, with a %v deadline", elapsed, replyTimeout)
 	}
+	if !heldConn(t, a).isDead() {
+		t.Error("the connection that went quiet is kept for the next call")
+	}
 	for _, want := range []string{srv.Addr, "did not answer", replyTimeout.String()} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error does not mention %q: %v", want, err)

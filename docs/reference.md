@@ -188,9 +188,9 @@ channel the first delivery read after a restart opens with the `[parley] gap:` l
 Only a lost connection is waited for, and a server that stops answering on one
 counts as lost: a first connection that fails ends the front at once, and so does a
 reply that refuses it, such as a refused login. `parley wait` is one call and not a
-front: it does not wait for a lost connection, and fails with its cursor where it
-was. "What happens to live sessions" in `docs/line.md` says what the person at the
-keyboard sees.
+front: it does not wait for a lost connection. It prints what it had already read,
+or fails with its cursor where it was. "What happens to live sessions" in
+`docs/line.md` says what the person at the keyboard sees.
 
 ## channel: the Claude Code front
 

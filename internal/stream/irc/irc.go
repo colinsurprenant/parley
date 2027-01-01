@@ -101,8 +101,8 @@
 // the stream with KeepConnected, and then a stop and restart of the server is an
 // outage its reads wait out; `parley send` opens it with DialFor, and then only
 // the connection is waited for, never the post (reconnect.go). The history does
-// not survive a restart, so the first read after one is a history gap. The nick
-// this adapter carries is a parley nick unchanged: Open checks
+// not survive a restart, so a cursor from before one is a history gap after it. The
+// nick this adapter carries is a parley nick unchanged: Open checks
 // it against stream.ValidNick and adds no rule of its own, so what a particular
 // server will take is the server's to say — that grammar admits Unicode letters
 // and digits, and a server free to refuse some of them does so at the end of
@@ -416,8 +416,8 @@ func (s *Stream) Notice(ctx context.Context, nick, text string) error {
 // A zero cursor is the start of retained history, which is walked backwards
 // page by page and assembled in order. It does not block beyond the round trips
 // it takes, unless the stream was opened with KeepConnected: then a connection
-// lost on the way is waited for, bounded only by ctx, and the read goes on from
-// where it was.
+// lost before there is a message to return is waited for, bounded only by ctx, and
+// one lost after that ends the read with the messages it has.
 func (s *Stream) Read(ctx context.Context, cursor stream.Cursor) ([]stream.Message, stream.Cursor, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, cursor, err
@@ -438,6 +438,7 @@ func (s *Stream) Read(ctx context.Context, cursor stream.Cursor) ([]stream.Messa
 		// came from may not be there after the outage, and the next call is the
 		// one that waits for the server.
 		if s.keep && isLost(err) && len(msgs) > 0 {
+			s.worked()
 			return msgs, next, nil
 		}
 		if err := s.retry(ctx, err); err != nil {
@@ -459,19 +460,12 @@ func (s *Stream) readOnce(ctx context.Context, cursor stream.Cursor) ([]stream.M
 	return s.readOn(ctx, c, cursor)
 }
 
-// readOn reads on the connection c, and gives c up when the read is lost: a
-// server that went quiet leaves a socket that looks alive, and the next attempt is
-// to be made on another.
-func (s *Stream) readOn(ctx context.Context, c *conn, cursor stream.Cursor) (msgs []stream.Message, next stream.Cursor, err error) {
+// readOn reads on the connection c.
+func (s *Stream) readOn(ctx context.Context, c *conn, cursor stream.Cursor) ([]stream.Message, stream.Cursor, error) {
 	if cursor == "" {
-		msgs, next, err = s.readHistory(ctx, c)
-	} else {
-		msgs, next, err = s.readAfter(ctx, c, cursor)
+		return s.readHistory(ctx, c)
 	}
-	if isLost(err) {
-		c.fail(err)
-	}
-	return msgs, next, err
+	return s.readAfter(ctx, c, cursor)
 }
 
 // readHistory returns everything the server still retains. A page that fails
@@ -684,8 +678,9 @@ func (s *Stream) Wait(ctx context.Context, cursor stream.Cursor, timeout, deboun
 	// talking. Reading on each arrival rather than after the window is what
 	// keeps the bound honest: there is no read left to do when it arrives.
 	//
-	// A connection lost here ends the burst: what is in hand is handed over now,
-	// not after an outage, and the next call is the one that waits for the server.
+	// A connection that ends, whatever ended it, ends the burst: what is in hand is
+	// handed over now, not after an outage and not with an error, and the next call
+	// is the one that meets the cause if it is still there.
 	for {
 		quiet := min(debounce, time.Until(hard))
 		if quiet <= 0 {
@@ -700,7 +695,7 @@ func (s *Stream) Wait(ctx context.Context, cursor stream.Cursor, timeout, deboun
 			if next != "" {
 				w.cursor = next
 			}
-			if isLost(err) {
+			if err != nil && w.conn.isDead() && ctx.Err() == nil {
 				return w.batch, w.cursor, nil
 			}
 			if err != nil {

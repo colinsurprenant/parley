@@ -682,8 +682,8 @@ read the channel again and find it gone. Ask before anything is sent again.
 
 The sessions reconnect by themselves. Each one's parley process (the channel
 server of a Claude Code session, the pump of any other) keeps trying the address
-it had, at most 5 seconds apart, for as long as the server is away, and carries on
-once it is back. Once the server has stopped:
+it had, waiting at most 5 seconds between tries, for as long as the server is away,
+and carries on once it is back. Once the server has stopped:
 
 1. **Start the server again** the way you started it the first time, in a
    terminal that stays open: `parley server`, with the same `--listen`,
