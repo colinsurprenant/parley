@@ -184,6 +184,8 @@ func TestAPostInHandIsNotHeldThroughAnOutage(t *testing.T) {
 	_, cursor := mustRead(t, a, "")
 
 	const debounce = 10 * time.Second
+	c := heldConn(t, a)
+	asked := c.labels.Load()
 	type waited struct {
 		msgs []stream.Message
 		err  error
@@ -193,8 +195,10 @@ func TestAPostInHandIsNotHeldThroughAnOutage(t *testing.T) {
 		msgs, _, err := a.Wait(testContext(t), cursor, 10*time.Second, debounce)
 		done <- waited{msgs, err}
 	}()
+	waitAnswered(t, c, asked)
+	asked = c.labels.Load()
 	mustSend(t, b, "just before the server went")
-	time.Sleep(300 * time.Millisecond)
+	waitAnswered(t, c, asked)
 	start := time.Now()
 	srv.stop(t, syscall.SIGKILL)
 	got := <-done
@@ -245,6 +249,27 @@ func waitForRequest(t *testing.T, c *conn) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatal("no request was made")
+}
+
+// waitAnswered blocks until c has made a request after the first n and has none
+// left to answer, which is when a Wait on it has read what there is.
+func waitAnswered(t *testing.T, c *conn, n uint64) {
+	t.Helper()
+	deadline, quiet := time.Now().Add(10*time.Second), 0
+	for time.Now().Before(deadline) {
+		c.mu.Lock()
+		open := len(c.waiters)
+		c.mu.Unlock()
+		// One read can be two requests, so a moment with none open is not enough.
+		if quiet++; open > 0 || c.labels.Load() <= n {
+			quiet = 0
+		}
+		if quiet >= 20 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the connection's requests were not made and answered in time")
 }
 
 // TestAnOutageKeepsEveryBound: waiting for a server is still a Wait, so it ends
@@ -460,33 +485,43 @@ func TestASendWaitsOnlyForItsConnection(t *testing.T) {
 func TestASendCutOffIsNeitherRepeatedNorCalledAFailure(t *testing.T) {
 	srv := startErgo(t, testHistory)
 	channel := fmtChannel(t)
-	a := openWith(t, srv, channel, "alpha", KeepConnected(t.Logf))
+	r := startRelay(t, srv.Addr)
+	a := openWith(t, &ergoServer{Addr: r.l.Addr().String(), State: t.TempDir()}, channel, "alpha", KeepConnected(t.Logf))
 	mustSend(t, a, "before")
 	_, cursor := mustRead(t, a, "")
 
-	srv.pause(t)
+	// The post goes through and its answer does not. The relay stays up, so a
+	// stream that tried again would get there.
+	r.mu.Lock()
+	first, posts := r.conns[0], r.posts
+	r.mu.Unlock()
+	first.muted.Store(true)
 	done := make(chan error, 1)
 	go func() {
 		_, err := a.Send(testContext(t), "cut off")
 		done <- err
 	}()
-	c := heldConn(t, a)
-	waitForRequest(t, c)
-	// The write follows the request's registration, and takes the slot.
-	time.Sleep(50 * time.Millisecond)
-	c.nc.Close()
+	b := newStream(t, srv, channel, "beta")
+	msgs, next, err := b.Wait(testContext(t), cursor, 10*time.Second, 50*time.Millisecond)
+	if got := bodies(msgs); err != nil || len(got) != 1 || got[0] != "cut off" {
+		t.Fatalf("the channel got (%q, %v), want the post", got, err)
+	}
+	first.client.Close()
 	if err := <-done; !errors.Is(err, stream.ErrOutcomeUnknown) {
 		t.Errorf("a send cut off returned %v, want ErrOutcomeUnknown", err)
 	}
-	srv.resume(t)
-
-	b := newStream(t, srv, channel, "beta")
-	msgs, _, err := b.Wait(testContext(t), cursor, 5*time.Second, 300*time.Millisecond)
+	// A call that returned has nothing left to send.
+	r.mu.Lock()
+	if n := r.posts - posts; n != 1 {
+		t.Errorf("the post went out %d times, want once", n)
+	}
+	r.mu.Unlock()
+	msgs, _, err = b.Read(testContext(t), next)
 	if err != nil {
 		t.Fatalf("Wait: %v", err)
 	}
-	if got := bodies(msgs); len(got) != 1 || got[0] != "cut off" {
-		t.Errorf("the channel holds %q after the cut, want the post once", got)
+	if got := bodies(msgs); len(got) != 0 {
+		t.Errorf("the channel holds %q after the post, want nothing more", got)
 	}
 }
 
@@ -501,6 +536,8 @@ type relay struct {
 	// cutAt closes the relay and every connection through it when this many
 	// CHATHISTORY requests have been made, before the last one is passed on.
 	cutAt, asked int
+	// posts counts the messages that have been passed on whole.
+	posts int
 }
 
 // relayed is one connection through a relay. While it is muted, what the server
@@ -572,6 +609,11 @@ func (r *relay) forward(c *relayed) {
 			}
 		}
 		io.WriteString(c.server, l)
+		if strings.HasPrefix(l, "BATCH -") {
+			r.mu.Lock()
+			r.posts++
+			r.mu.Unlock()
+		}
 	}
 }
 
@@ -665,6 +707,8 @@ func TestAMessageInHandOutranksWhatEndedTheConnection(t *testing.T) {
 	r.mu.Lock()
 	first := r.conns[0]
 	r.mu.Unlock()
+	c := heldConn(t, a)
+	asked := c.labels.Load()
 
 	type waited struct {
 		msgs []stream.Message
@@ -675,7 +719,7 @@ func TestAMessageInHandOutranksWhatEndedTheConnection(t *testing.T) {
 		msgs, _, err := a.Wait(testContext(t), cursor, 10*time.Second, 300*time.Millisecond)
 		done <- waited{msgs, err}
 	}()
-	time.Sleep(200 * time.Millisecond)
+	waitAnswered(t, c, asked)
 	// Muted, so that the message is not what wakes the wait.
 	first.muted.Store(true)
 	mustSend(t, newStream(t, srv, channel, "beta"), "on the next connection")
@@ -706,10 +750,50 @@ func TestCloseEndsADialThatIsWaiting(t *testing.T) {
 		t.Errorf("the Close took %v to end the send", elapsed)
 	}
 
-	k := openWith(t, &ergoServer{Addr: "127.0.0.1:1", State: t.TempDir()}, "#x", "alpha", KeepConnected(t.Logf))
-	k.Close()
-	if err := k.retry(context.Background(), errors.New("irc: connection to the server ended")); !errors.Is(err, errClosed) {
-		t.Errorf("a call cut off by Close returns %v, want errClosed", err)
+	for name, opts := range map[string][]Option{"no option": nil, "KeepConnected": {KeepConnected(t.Logf)}} {
+		k := openWith(t, &ergoServer{Addr: "127.0.0.1:1", State: t.TempDir()}, "#x", "alpha", opts...)
+		k.Close()
+		if err := k.retry(context.Background(), errors.New("irc: connection to the server ended")); !errors.Is(err, errClosed) {
+			t.Errorf("with %s, a call cut off by Close returns %v, want errClosed", name, err)
+		}
+	}
+}
+
+// closeWatch is a socket that reports what had happened by the time it was closed.
+type closeWatch struct {
+	net.Conn
+	onClose func()
+}
+
+func (c *closeWatch) Close() error {
+	c.onClose()
+	return c.Conn.Close()
+}
+
+// TestAConnectionIsDeadBeforeItsWaitersHearOfIt: a call released by the end of its
+// connection asks isDead whether that is what released it, and must not be told no.
+func TestAConnectionIsDeadBeforeItsWaitersHearOfIt(t *testing.T) {
+	near, far := net.Pipe()
+	defer far.Close()
+	w := &waiter{done: make(chan struct{})}
+	closed := false
+	c := newTestConn(&closeWatch{near, func() {
+		closed = true
+		select {
+		case <-w.done:
+			t.Error("a waiter was released while the connection still passed for alive")
+		default:
+		}
+	}})
+	c.waiters["1"] = w
+	c.fail(errors.New("gone"))
+	if !closed || !c.isDead() {
+		t.Error("the connection was not ended")
+	}
+	select {
+	case <-w.done:
+	default:
+		t.Error("the waiter was not released")
 	}
 }
 

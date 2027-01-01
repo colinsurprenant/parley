@@ -415,9 +415,11 @@ func (s *Stream) Notice(ctx context.Context, nick, text string) error {
 // Read returns the messages after cursor, in the order the server replays them.
 // A zero cursor is the start of retained history, which is walked backwards
 // page by page and assembled in order. It does not block beyond the round trips
-// it takes, unless the stream was opened with KeepConnected: then a connection
-// lost before there is a message to return is waited for, bounded only by ctx, and
-// one lost after that ends the read with the messages it has.
+// it takes, unless the stream was opened with KeepConnected: then, once the server
+// has answered a read, a lost connection is waited for, bounded only by ctx. A read
+// after a cursor that has messages when its connection goes returns them instead;
+// one from the start of the history has none it could return, since the pages come
+// newest first, and starts over.
 func (s *Stream) Read(ctx context.Context, cursor stream.Cursor) ([]stream.Message, stream.Cursor, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, cursor, err
@@ -434,11 +436,13 @@ func (s *Stream) Read(ctx context.Context, cursor stream.Cursor) ([]stream.Messa
 			s.answered()
 			return msgs, next, err
 		}
+		if isLost(err) && next != "" && next != cursor {
+			s.worked()
+		}
 		// What a read cut short did collect is handed over now: the history it
 		// came from may not be there after the outage, and the next call is the
 		// one that waits for the server.
 		if s.keep && isLost(err) && len(msgs) > 0 {
-			s.worked()
 			return msgs, next, nil
 		}
 		if err := s.retry(ctx, err); err != nil {

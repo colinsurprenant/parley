@@ -1205,20 +1205,22 @@ func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 }
 
 // fail records why the connection ended and releases everything waiting on it.
-// The first cause wins: the ones after it are what the first caused.
+// The first cause wins: the ones after it are what the first caused. The
+// connection is dead before anyone hears of it, so whoever is released by this can
+// ask isDead what it was released by.
 func (c *conn) fail(err error) {
 	c.mu.Lock()
 	if c.err == nil {
 		c.err = fmt.Errorf("irc: connection to the server ended: %w", err)
 	}
-	for label := range c.waiters {
-		c.finish(label, c.err)
-	}
-	c.mu.Unlock()
 	c.closed.Do(func() {
 		close(c.done)
 		c.nc.Close()
 	})
+	for label := range c.waiters {
+		c.finish(label, c.err)
+	}
+	c.mu.Unlock()
 	// Anything blocked on an arrival is blocked on a connection that is gone.
 	c.wake()
 }

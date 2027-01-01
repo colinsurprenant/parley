@@ -22,17 +22,17 @@ const (
 type Option func(*Stream)
 
 // KeepConnected makes the stream outlive its server, which is what a front needs:
-// once a read has completed, a connection that is lost is dialed again until it is
-// back, for as long as the caller's context allows, and the read that was cut
-// short is made again. logf is told once when an outage begins and once when it is
-// over.
+// once the server has answered a read, a connection that is lost is dialed again
+// until it is back, for as long as the caller's context allows, and a read that had
+// nothing to return yet is made again. logf is told once when an outage begins and
+// once when it is over.
 //
-// Three things still end the call. A first connection that fails, or a first read,
-// because a wrong port or a server this adapter cannot use should show at launch
-// and not as a front that waits for ever. A server that refuses the connection, by
-// a refused nick or password or by an ERROR before the join, because asking again
-// gets the same answer. And a line in the history that cannot be parsed, because it
-// is there again on the next connection.
+// Three things still end the call. A first connection that fails, or a first read
+// that gets no answer, because a wrong port or a server this adapter cannot use
+// should show at launch and not as a front that waits for ever. A server that
+// refuses the connection, by a refused nick or password or by an ERROR before the
+// join, because asking again gets the same answer. And a line in the history that
+// cannot be parsed, because it is there again on the next connection.
 //
 // It never repeats a Send: see stream.ErrOutcomeUnknown.
 func KeepConnected(logf func(format string, a ...any)) Option {
@@ -68,8 +68,8 @@ var errClosed = errors.New("irc: stream is closed")
 // every call that is waiting for one.
 type outage struct {
 	mu sync.Mutex
-	// up is set by the first read that completes, or that brings messages before
-	// it is cut short, and stays set.
+	// up is set by the first read that completes, or that gets a page before it is
+	// cut short, and stays set.
 	up bool
 	// since is when the current outage began, and zero when there is none. The
 	// outage is over when a read completes, not when a dial does: a server that
@@ -82,16 +82,13 @@ type outage struct {
 // nil when the call should try again, having waited out the delay this outage has
 // reached, and otherwise the error the call returns.
 func (s *Stream) retry(ctx context.Context, err error) error {
-	if !s.keep {
-		return err
-	}
 	select {
 	case <-s.gone:
 		// Closing a connection ends what was under way on it, and is no outage.
 		return errClosed
 	default:
 	}
-	if !isLost(err) {
+	if !s.keep || !isLost(err) {
 		return err
 	}
 	// The cause goes in as text: what is returned here is the caller's own
@@ -183,9 +180,9 @@ func (s *Stream) dialWithin(ctx context.Context) (*conn, error) {
 // nextDelay is the wait after the one that was d.
 func nextDelay(d time.Duration) time.Duration { return min(2*d, maxRetryDelay) }
 
-// worked records that the server has given this stream messages, which is enough
-// to know that the address and the account are right and that what comes after is
-// an outage. A read cut short says that much and no more.
+// worked records that the server has given this stream a page of history, which is
+// enough to know that the address and the account are right and that what comes
+// after is an outage. A read cut short says that much and no more.
 func (s *Stream) worked() {
 	s.out.mu.Lock()
 	defer s.out.mu.Unlock()
