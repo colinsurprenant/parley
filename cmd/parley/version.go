@@ -44,8 +44,9 @@ const revisionShort = 7
 // rev <short revision> <go version>". The module version is as the
 // toolchain stamps it: for a build made from a checkout, the tag of a tagged
 // commit and a pseudo-version for any other, with "+dirty" after it when the work
-// tree had uncommitted changes, and "(devel)" for a build that carries no version
-// control stamp (one made with -buildvcs=false, for example); the revision is the
+// tree had uncommitted changes, or "(devel)" when it was built without a version
+// control stamp (with -buildvcs=false, for example), and for go install of a
+// module version, which carries no stamp either, that version; the revision is the
 // first 7 characters of the commit the build was made at, with "-modified"
 // after it when the work tree had uncommitted changes, and "unknown" for a build
 // that carries none (made outside a checkout, or with -buildvcs=false). A nil bi

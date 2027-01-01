@@ -70,8 +70,70 @@ func TestTextParleyDidNotWriteIsQuotedInAFailure(t *testing.T) {
 			t.Errorf("%s: got %s, want it to hold %s", tc.name, tc.got, tc.want)
 		}
 	}
-	if got := gitFailureLine("error: plain\n"); got != "error: plain" {
-		t.Errorf("a plain line came back as %q", got)
+	_, _, plainErr := runGit(context.Background(), root, gitEnv(), []string{"-c", "alias.x=!echo 'error: plain' >&2; exit 1", "x"}, []string{"x"})
+	if got := message(plainErr); !strings.HasSuffix(got, ": error: plain") {
+		t.Errorf("a line with no control character came back as %q, want it as git said it", got)
+	}
+}
+
+// TestAPathGitNamesIsQuotedInARefusal: the paths git prints, a repository's top, its
+// exclude file and its worktrees, are as the filesystem spells them, whatever the
+// clean spelling the human gave, so each is quoted too.
+func TestAPathGitNamesIsQuotedInARefusal(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(root, "odd\x1b[31mred")
+	if err := os.Mkdir(repo, 0o755); err != nil {
+		t.Skipf("this filesystem refuses a control character in a name: %v", err)
+	}
+	mkdir(t, repo, "sub")
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(filepath.Join(repo, "sub"), link); err != nil {
+		t.Fatal(err)
+	}
+	wt, oddWT := filepath.Join(root, "wt"), filepath.Join(root, "wt\x1b[31mred")
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"},
+		{"worktree", "add", "-q", "--detach", wt},
+		{"worktree", "add", "-q", "--detach", oddWT},
+	} {
+		if out, err := gitOut(t, repo, args...); err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	ctx := context.Background()
+	got := map[string]string{}
+	got["the root of a target inside a checkout"] = checkTargetTracks(ctx, link, tableWorktreeMarker, "table new", "the worktree").Error()
+	_, got["the top of a working directory's repository"] = excludeFileOf(ctx, link)
+	_, got["the exclude file of a linked worktree's repository"] = excludeFileOf(ctx, wt)
+	exclude := filepath.Join(repo, ".git", "info", "exclude")
+	if os.Geteuid() != 0 { // root can look in a directory nobody else can
+		if err := os.Chmod(oddWT, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(oddWT, 0o755) })
+		_, got["a worktree that cannot be looked at"] = excludeLineStillNeeded(ctx, wt, exclude, "/.mcp.json")
+	}
+	if err := os.WriteFile(filepath.Join(repo, ".mcp.json"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, got["a launch file in another worktree"] = excludeLineStillNeeded(ctx, wt, exclude, "/.mcp.json")
+	t.Chdir(link)
+	_, err = defaultWorkdir(ctx)
+	got["the top of the current directory's repository"] = err.Error()
+	t.Chdir(filepath.Join(repo, "sub"))
+	_, err = defaultWorkdir(ctx)
+	got["the current directory"] = err.Error()
+	for name, text := range got {
+		if hasControl(text) {
+			t.Errorf("%s: a control character reaches the terminal: %q", name, text)
+		}
+		if !strings.Contains(text, `\x1b[31mred`) {
+			t.Errorf("%s: got %s, want it to name the path, quoted", name, text)
+		}
 	}
 }
 

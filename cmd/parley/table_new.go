@@ -557,7 +557,7 @@ func checkTargetTracks(ctx context.Context, target, marker, verb, where string) 
 	}
 	top := strings.TrimSpace(out)
 	if resolveExisting(top) != resolveExisting(target) {
-		return cfgErrf("--target %q is not the root of its checkout (the root is %s)", target, top)
+		return cfgErrf("--target %q is not the root of its checkout (the root is %s)", target, printable(top))
 	}
 	// Two questions, because a pathspec that goes below .codex makes ls-tree list
 	// what is in it instead of the entry for .codex itself.

@@ -1328,15 +1328,18 @@ through.
 from the build information the Go toolchain stamped into the binary: the module
 version (for a build made from a checkout, the tag of a tagged commit and a
 pseudo-version for any other, with `+dirty` after it when the work tree had
-uncommitted changes; `(devel)` when the build carries no version control stamp,
-as with `-buildvcs=false`), the first 7 characters of the commit it was built at,
-with `-modified` after them when the work tree had uncommitted changes (`unknown`
-when the build carries no revision), and the Go version. `parley --version` and
-`parley -version` print the same. For every verb,
-`-h` and `--help` print its usage on stdout and exit 0; a flag error prints on
-stderr and exits 2. The exit codes are 0 for success, 1 for a runtime error and 2
-for a configuration error, and `parley server` ends with ergo's own status when
-ergo exits non-zero.
+uncommitted changes, or `(devel)` when it was built without a version control
+stamp, as with `-buildvcs=false`; for `go install ...@<version>`, the version it
+installed), the first 7 characters of the commit it was built at, with `-modified`
+after them when the work tree had uncommitted changes (`unknown` when the build
+carries no revision, as after `go install ...@<version>`), and the Go version. Go
+does not read a linked worktree's own commit: a build made in one that sits inside
+another checkout carries that checkout's version and commit, and a build made in
+any other carries `(devel)` and `unknown`. `parley --version` and
+`parley -version` print the same. For every verb, `-h` and `--help` print its
+usage on stdout and exit 0; a flag error prints on stderr and exits 2. The exit
+codes are 0 for success, 1 for a runtime error and 2 for a configuration error,
+and `parley server` ends with ergo's own status when ergo exits non-zero.
 
 ## The skills
 
