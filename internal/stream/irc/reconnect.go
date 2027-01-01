@@ -29,20 +29,21 @@ type Option func(*Stream)
 //
 // Three things still end the call. A first connection that fails, or a first read,
 // because a wrong port or a server this adapter cannot use should show at launch
-// and not as a front that waits for ever. An answer from the server, a refused
-// nick or password among them, because asking again gets the same one. And a line
-// that cannot be parsed, because it is still in the history on the next
-// connection.
+// and not as a front that waits for ever. A server that refuses the connection, by
+// a refused nick or password or by an ERROR before the join, because asking again
+// gets the same answer. And a line in the history that cannot be parsed, because it
+// is there again on the next connection.
 //
 // It never repeats a Send: see stream.ErrOutcomeUnknown.
 func KeepConnected(logf func(format string, a ...any)) Option {
 	return func(s *Stream) { s.keep, s.logf = true, logf }
 }
 
-// DialFor makes the stream try for up to d to open its first connection, which is
-// what a one-shot verb needs to ride out a server that is being restarted. Nothing
-// has been written to the channel while there is no connection, so nothing can be
-// repeated by it. logf is told once, when the first attempt fails.
+// DialFor gives the stream d to open its connection, handshake included, dialing
+// again when an attempt fails, which is what a one-shot verb needs to ride out a
+// server that is being restarted. Nothing has been written to the channel while
+// there is no connection, so nothing can be repeated by it. logf is told once, when
+// the first attempt fails.
 func DialFor(d time.Duration, logf func(format string, a ...any)) Option {
 	return func(s *Stream) { s.dialFor, s.logf = d, logf }
 }
@@ -59,6 +60,9 @@ func isLost(err error) bool {
 	var l *lostError
 	return errors.As(err, &l)
 }
+
+// errClosed is what a call on a closed stream returns.
+var errClosed = errors.New("irc: stream is closed")
 
 // outage is the time a Stream spends without a working connection, shared by
 // every call that is waiting for one.
@@ -77,42 +81,85 @@ type outage struct {
 // nil when the call should try again, having waited out the delay this outage has
 // reached, and otherwise the error the call returns.
 func (s *Stream) retry(ctx context.Context, err error) error {
-	if (!s.keep && s.dialFor <= 0) || !isLost(err) {
+	if !s.keep || !isLost(err) {
 		return err
+	}
+	select {
+	case <-s.gone:
+		// Closing a connection ends what was under way on it, and is no outage.
+		return errClosed
+	default:
 	}
 	// The cause goes in as text: what is returned here is the caller's own
 	// deadline or cancel, and must not read as a lost connection to retry again.
 	if cerr := ctx.Err(); cerr != nil {
 		return fmt.Errorf("%w (%v)", cerr, err)
 	}
-	now := time.Now()
 	s.out.mu.Lock()
-	began := s.out.since.IsZero()
-	if began {
-		s.out.since, s.out.delay = now, firstRetryDelay
-	}
-	up, delay := s.out.up, s.out.delay
-	s.out.delay = nextDelay(delay)
-	if !up {
-		// The last wait is cut to what is left, so the bound is used whole.
-		delay = min(delay, s.dialFor-now.Sub(s.out.since))
-	}
-	if up && !s.keep || delay <= 0 {
+	if !s.out.up {
 		s.out.mu.Unlock()
 		return err
 	}
-	s.out.mu.Unlock()
+	began := s.out.since.IsZero()
 	if began {
-		if up {
-			s.logf("lost the connection to %s (%v); trying again until it is back", s.spec.Addr, err)
-		} else {
-			s.logf("no connection to %s yet (%v); nothing has been sent, trying for up to %s", s.spec.Addr, err, s.dialFor)
+		s.out.since, s.out.delay = time.Now(), firstRetryDelay
+	}
+	delay := s.out.delay
+	s.out.delay = nextDelay(delay)
+	// Said under the lock, here and in answered, so that the two lines of an
+	// outage come in their order whichever goroutines see its ends.
+	if began {
+		s.logf("lost the connection to %s (%v); trying again until it is back", s.spec.Addr, err)
+	}
+	s.out.mu.Unlock()
+	t := time.NewTimer(delay)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return nil
+	case <-s.gone:
+		return errClosed
+	case <-ctx.Done():
+		return fmt.Errorf("%w (%v)", ctx.Err(), err)
+	}
+}
+
+// dialWithin is ensure under DialFor. The bound is on the attempts as well as the
+// waits between them, so a server that takes a connection and then says nothing
+// does not hold the call past it.
+func (s *Stream) dialWithin(ctx context.Context) (*conn, error) {
+	bound, cancel := context.WithTimeout(ctx, s.dialFor)
+	defer cancel()
+	var last error
+	for delay := firstRetryDelay; ; delay = nextDelay(delay) {
+		c, err := s.connect(bound)
+		if err == nil {
+			return c, nil
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
+		expired := bound.Err() != nil || errors.Is(err, context.DeadlineExceeded)
+		if !isLost(err) && !expired {
+			return nil, err
+		}
+		// Why there is no connection says more than that time ran out on the
+		// attempt after it.
+		if last == nil {
+			last = err
+			if !expired {
+				s.logf("no connection to %s yet (%v); nothing has been sent, trying for up to %s", s.spec.Addr, err, s.dialFor)
+			}
+		} else if !expired {
+			last = err
+		}
+		if expired || sleep(bound, delay) != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, cerr
+			}
+			return nil, fmt.Errorf("irc: no connection to %s within %s: %w", s.spec.Addr, s.dialFor, last)
 		}
 	}
-	if serr := sleep(ctx, delay); serr != nil {
-		return fmt.Errorf("%w (%v)", serr, err)
-	}
-	return nil
 }
 
 // nextDelay is the wait after the one that was d.
@@ -122,10 +169,10 @@ func nextDelay(d time.Duration) time.Duration { return min(2*d, maxRetryDelay) }
 // outage there was is over.
 func (s *Stream) answered() {
 	s.out.mu.Lock()
+	defer s.out.mu.Unlock()
 	up, since := s.out.up, s.out.since
 	s.out.up, s.out.since = true, time.Time{}
-	s.out.mu.Unlock()
-	if s.keep && up && !since.IsZero() {
+	if up && !since.IsZero() {
 		s.logf("connected to %s again after %s", s.spec.Addr, time.Since(since).Round(100*time.Millisecond))
 	}
 }

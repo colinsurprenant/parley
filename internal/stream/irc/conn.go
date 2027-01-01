@@ -313,7 +313,7 @@ func (c *conn) register(ctx context.Context) error {
 				return err
 			}
 		case "ERROR":
-			return &lostError{fmt.Errorf("irc: register as %s: server said: %s", c.nick, l.trailing())}
+			return fmt.Errorf("irc: register as %s: server said: %s", c.nick, l.trailing())
 		case "CAP":
 			switch strings.ToUpper(l.param(1)) {
 			case "LS":
@@ -781,7 +781,7 @@ func (c *conn) readReply(ctx context.Context) (line, error) {
 				return line{}, err
 			}
 		case "ERROR":
-			return line{}, &lostError{fmt.Errorf("irc: register as %s: server said: %s", c.nick, l.trailing())}
+			return line{}, fmt.Errorf("irc: register as %s: server said: %s", c.nick, l.trailing())
 		default:
 			return l, nil
 		}
@@ -1061,8 +1061,15 @@ func (c *conn) wake() {
 // before reading, or an arrival between the read and the wait is lost.
 func (c *conn) arrivals() <-chan struct{} {
 	c.amu.Lock()
-	defer c.amu.Unlock()
-	return c.arrival
+	ch := c.arrival
+	c.amu.Unlock()
+	// A connection that has ended has had its last wake-up, so a waiter that
+	// comes after it is released now rather than left listening to nothing. Asked
+	// after the channel is taken: an end that comes later still closes that one.
+	if c.isDead() {
+		return c.done
+	}
+	return ch
 }
 
 // request sends the lines build returns, labeled, and waits for the reply that

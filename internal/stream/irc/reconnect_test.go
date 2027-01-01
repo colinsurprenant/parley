@@ -1,14 +1,17 @@
 package irc
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -300,8 +303,11 @@ func TestAnOutageKeepsEveryBound(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Errorf("Close took %v: it waited behind the outage", elapsed)
 	}
-	if err := ended("a Close", done); err == nil || !strings.Contains(err.Error(), "closed") {
-		t.Errorf("a Wait on a closed stream returned %v", err)
+	if err := ended("a Close", done); !errors.Is(err, errClosed) {
+		t.Errorf("a Wait on a closed stream returned %v, want errClosed", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("the Close took %v to end the Wait", elapsed)
 	}
 	if lines := log.all(); len(lines) != 1 {
 		t.Errorf("the stream said %q, want one line for one outage", lines)
@@ -340,6 +346,22 @@ func TestWhatKeepConnectedDoesNotRetry(t *testing.T) {
 			t.Errorf("a read the server refuses the login for returned %v, want the refusal", err)
 		}
 	})
+	t.Run("an ERROR before the join", func(t *testing.T) {
+		near, far := net.Pipe()
+		defer near.Close()
+		go io.Copy(io.Discard, far)
+		go io.WriteString(far, "ERROR :You are not welcome\r\n")
+		if err := newTestConn(near).register(testContext(t)); err == nil || isLost(err) {
+			t.Errorf("the handshake ended with (%v, lost %v), want a refusal and not a lost connection", err, isLost(err))
+		}
+		// After the join it is how a server closes a connection it had taken, and
+		// the next handshake says whether it would have another.
+		c := newTestConn(near)
+		c.dispatch(line{command: "ERROR", params: []string{"Closing link"}})
+		if !isLost(c.connErr()) {
+			t.Errorf("a connection the server closed ended with %v, want a lost connection", c.connErr())
+		}
+	})
 	t.Run("a line that does not fit", func(t *testing.T) {
 		near, far := net.Pipe()
 		defer near.Close()
@@ -372,7 +394,7 @@ func TestTheDelayGrowsToItsCeiling(t *testing.T) {
 		t.Errorf("%d steps to %v and then %v, want a few steps to the ceiling and to stay there", steps, d, nextDelay(d))
 	}
 
-	s := &Stream{keep: true, logf: func(string, ...any) {}}
+	s := &Stream{keep: true, logf: func(string, ...any) {}, gone: make(chan struct{})}
 	s.out.up = true
 	lost := &lostError{errors.New("gone")}
 	for range 2 {
@@ -465,5 +487,198 @@ func TestASendCutOffIsNeitherRepeatedNorCalledAFailure(t *testing.T) {
 	}
 	if got := bodies(msgs); len(got) != 1 || got[0] != "cut off" {
 		t.Errorf("the channel holds %q after the cut, want the post once", got)
+	}
+}
+
+// relay stands between a stream and its server, to lose a connection at a chosen
+// point.
+type relay struct {
+	l    net.Listener
+	addr string // the server's
+
+	mu    sync.Mutex
+	conns []*relayed
+	// cutAt closes the relay and every connection through it when this many
+	// CHATHISTORY requests have been made, before the last one is passed on.
+	cutAt, asked int
+}
+
+// relayed is one connection through a relay. While it is muted, what the server
+// says on it goes nowhere.
+type relayed struct {
+	client, server net.Conn
+	muted          atomic.Bool
+}
+
+func startRelay(t *testing.T, addr string) *relay {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &relay{l: l, addr: addr}
+	t.Cleanup(r.close)
+	go func() {
+		for {
+			client, err := l.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", addr)
+			if err != nil {
+				client.Close()
+				continue
+			}
+			c := &relayed{client: client, server: server}
+			r.mu.Lock()
+			r.conns = append(r.conns, c)
+			r.mu.Unlock()
+			go r.forward(c)
+			go func() {
+				defer client.Close()
+				buf := make([]byte, 64<<10)
+				for {
+					n, err := server.Read(buf)
+					if err != nil {
+						return
+					}
+					if !c.muted.Load() {
+						client.Write(buf[:n])
+					}
+				}
+			}()
+		}
+	}()
+	return r
+}
+
+// forward passes on what the client says, a line at a time.
+func (r *relay) forward(c *relayed) {
+	defer c.server.Close()
+	in := bufio.NewReader(c.client)
+	for {
+		l, err := in.ReadString('\n')
+		if err != nil {
+			return
+		}
+		if strings.Contains(l, "CHATHISTORY") {
+			r.mu.Lock()
+			r.asked++
+			cut := r.cutAt > 0 && r.asked >= r.cutAt
+			r.mu.Unlock()
+			if cut {
+				r.close()
+				return
+			}
+		}
+		io.WriteString(c.server, l)
+	}
+}
+
+// cutAfter cuts the relay at the n-th CHATHISTORY request from now.
+func (r *relay) cutAfter(n int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cutAt = r.asked + n
+}
+
+func (r *relay) close() {
+	r.l.Close()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, c := range r.conns {
+		c.client.Close()
+		c.server.Close()
+	}
+}
+
+// TestPagesInHandAreNotHeldThroughAnOutage: the connection goes between two pages
+// of history, and the first is handed over at once, by a Read and by a Wait.
+func TestPagesInHandAreNotHeldThroughAnOutage(t *testing.T) {
+	for name, read := range map[string]func(*Stream, context.Context, stream.Cursor) ([]stream.Message, stream.Cursor, error){
+		"Read": (*Stream).Read,
+		"Wait": func(s *Stream, ctx context.Context, c stream.Cursor) ([]stream.Message, stream.Cursor, error) {
+			return s.Wait(ctx, c, 15*time.Second, 50*time.Millisecond)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := startErgoWith(t, testHistory, 3)
+			channel := fmtChannel(t)
+			r := startRelay(t, srv.Addr)
+			a := openWith(t, &ergoServer{Addr: r.l.Addr().String(), State: t.TempDir()}, channel, "alpha", KeepConnected(t.Logf))
+			b := newStream(t, srv, channel, "beta")
+			mustSend(t, b, "first")
+			_, cursor := mustRead(t, a, "")
+			for i := range 7 {
+				mustSend(t, b, fmt.Sprintf("page %d", i))
+			}
+			r.cutAfter(2)
+			start := time.Now()
+			msgs, next, err := read(a, testContext(t), cursor)
+			if err != nil || len(msgs) == 0 || len(msgs) >= 7 || string(next) != msgs[len(msgs)-1].ID {
+				t.Errorf("returned (%q, %q, %v), want the first page and the position after it", bodies(msgs), next, err)
+			}
+			if elapsed := time.Since(start); elapsed > 5*time.Second {
+				t.Errorf("the page was held for %v", elapsed)
+			}
+		})
+	}
+}
+
+// TestAServerThatGoesQuietGetsANewConnection: the socket stays open and nothing
+// comes back on it, so waiting on it longer, or asking on it again, is no use.
+func TestAServerThatGoesQuietGetsANewConnection(t *testing.T) {
+	srv := startErgo(t, testHistory)
+	channel := fmtChannel(t)
+	r := startRelay(t, srv.Addr)
+	a := openWith(t, &ergoServer{Addr: r.l.Addr().String(), State: t.TempDir()}, channel, "alpha", KeepConnected(t.Logf))
+	_, cursor := mustRead(t, a, "")
+	mustSend(t, newStream(t, srv, channel, "beta"), "said while the line was dead")
+
+	was := replyTimeout
+	replyTimeout = 300 * time.Millisecond
+	defer func() { replyTimeout = was }()
+	r.mu.Lock()
+	r.conns[0].muted.Store(true)
+	r.mu.Unlock()
+	msgs, _, err := a.Read(testContext(t), cursor)
+	if b := bodies(msgs); err != nil || len(b) != 1 || b[0] != "said while the line was dead" {
+		t.Errorf("Read returned (%q, %v), want the message, read on a second connection", b, err)
+	}
+}
+
+// TestADeadConnectionWakesWhoeverAsks: a wait that turns to a connection just
+// after it ended has missed the wake-up its end caused, and must not sleep on.
+func TestADeadConnectionWakesWhoeverAsks(t *testing.T) {
+	near, far := net.Pipe()
+	defer far.Close()
+	c := newTestConn(near)
+	before := c.arrivals()
+	c.fail(errors.New("gone"))
+	for when, ch := range map[string]<-chan struct{}{"before": before, "after": c.arrivals()} {
+		select {
+		case <-ch:
+		default:
+			t.Errorf("a wake-up taken %s the connection ended is still to come", when)
+		}
+	}
+}
+
+// TestDialForBoundsAHandshakeToo: a server that takes the connection and then says
+// nothing holds a send no longer than one that is not there.
+func TestDialForBoundsAHandshakeToo(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	a := openWith(t, &ergoServer{Addr: l.Addr().String(), State: t.TempDir()}, "#x", "alpha", DialFor(300*time.Millisecond, t.Logf))
+	start := time.Now()
+	_, err = a.Send(context.Background(), "never")
+	if err == nil || errors.Is(err, stream.ErrOutcomeUnknown) || !strings.Contains(err.Error(), "within 300ms") {
+		t.Errorf("a send to a silent server returned %v, want that there was no connection in time", err)
+	}
+	if elapsed := time.Since(start); elapsed > 3*time.Second {
+		t.Errorf("it took %v, with a bound of 300ms", elapsed)
 	}
 }

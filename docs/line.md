@@ -695,8 +695,8 @@ once it is back. Once the server has stopped:
    itself. Your nick is still registered.
 3. **Post in the channel,** for example: `all: the server restarted; reply once you
    have this, and say what you were waiting on`. A session answers at its next
-   step boundary, so give a busy one time. Its delivery opens with a line that says
-   history was missed, which is right: the history went with the server.
+   step boundary, so give a busy one time. Its delivery may open with a line that
+   says history was missed, which is right: the history went with the server.
 4. **Do not resend blindly.** A post that was on its way when the server stopped
    may already have been read and acted on. Ask the sessions what they missed, and
    let them say, before anything is sent again.

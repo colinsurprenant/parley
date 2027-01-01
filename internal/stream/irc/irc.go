@@ -171,6 +171,9 @@ type Stream struct {
 	sem    chan struct{}
 	conn   *conn
 	closed bool
+	// gone is closed by Close, which is how it reaches a call waiting out an
+	// outage.
+	gone chan struct{}
 
 	// What to do without a connection, set by the options and then only read,
 	// and the outage in progress. See reconnect.go.
@@ -199,7 +202,7 @@ func Open(spec Spec, nick string, creds Credentials, opts ...Option) (*Stream, e
 	if creds == nil {
 		return nil, errors.New("irc: no credential store for the account this participant connects with")
 	}
-	s := &Stream{spec: spec, nick: nick, creds: creds, sem: make(chan struct{}, 1)}
+	s := &Stream{spec: spec, nick: nick, creds: creds, sem: make(chan struct{}, 1), gone: make(chan struct{})}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -220,6 +223,9 @@ func (s *Stream) Close() error {
 	// released by the quit below, not by this.
 	s.sem <- struct{}{}
 	c := s.conn
+	if !s.closed {
+		close(s.gone)
+	}
 	s.conn, s.closed = nil, true
 	<-s.sem
 	if c == nil {
@@ -232,6 +238,9 @@ func (s *Stream) Close() error {
 // none or the one there has died. How often it dials is the options' to say: once
 // without any, and otherwise as retry allows.
 func (s *Stream) ensure(ctx context.Context) (*conn, error) {
+	if s.dialFor > 0 {
+		return s.dialWithin(ctx)
+	}
 	for {
 		c, err := s.connect(ctx)
 		if err == nil {
@@ -253,7 +262,7 @@ func (s *Stream) connect(ctx context.Context) (*conn, error) {
 		return nil, ctx.Err()
 	}
 	if s.closed {
-		return nil, errors.New("irc: stream is closed")
+		return nil, errClosed
 	}
 	if s.conn != nil {
 		if !s.conn.isDead() {
@@ -419,19 +428,22 @@ func (s *Stream) Read(ctx context.Context, cursor stream.Cursor) ([]stream.Messa
 	if err := checkCursor(cursor); err != nil {
 		return nil, cursor, err
 	}
-	var got []stream.Message
 	for {
 		msgs, next, err := s.readOnce(ctx, cursor)
-		got = append(got, msgs...)
 		if err == nil || errors.Is(err, stream.ErrHistoryGap) {
 			s.answered()
-			return got, next, err
+			return msgs, next, err
+		}
+		// What a read cut short did collect is handed over now: the history it
+		// came from may not be there after the outage, and the next call is the
+		// one that waits for the server.
+		if s.keep && isLost(err) && len(msgs) > 0 {
+			return msgs, next, nil
 		}
 		if err := s.retry(ctx, err); err != nil {
-			return got, next, err
+			return msgs, next, err
 		}
-		// A read cut short reports how far it got, and the next attempt goes on
-		// from there rather than collect the same messages twice.
+		// With no message it still reports how far it got.
 		if next != "" {
 			cursor = next
 		}
@@ -447,12 +459,19 @@ func (s *Stream) readOnce(ctx context.Context, cursor stream.Cursor) ([]stream.M
 	return s.readOn(ctx, c, cursor)
 }
 
-// readOn reads on the connection c.
-func (s *Stream) readOn(ctx context.Context, c *conn, cursor stream.Cursor) ([]stream.Message, stream.Cursor, error) {
+// readOn reads on the connection c, and gives c up when the read is lost: a
+// server that went quiet leaves a socket that looks alive, and the next attempt is
+// to be made on another.
+func (s *Stream) readOn(ctx context.Context, c *conn, cursor stream.Cursor) (msgs []stream.Message, next stream.Cursor, err error) {
 	if cursor == "" {
-		return s.readHistory(ctx, c)
+		msgs, next, err = s.readHistory(ctx, c)
+	} else {
+		msgs, next, err = s.readAfter(ctx, c, cursor)
 	}
-	return s.readAfter(ctx, c, cursor)
+	if isLost(err) {
+		c.fail(err)
+	}
+	return msgs, next, err
 }
 
 // readHistory returns everything the server still retains. A page that fails
@@ -730,10 +749,11 @@ func (w *waitState) resync(ctx context.Context) error {
 
 // read takes the next wake-up before asking for what is already there, so a
 // message arriving during the read is not lost between the two, and then makes
-// sure it is still listening to the connection it read from.
+// sure it is still listening to the connection it read from. With messages in hand
+// it does not: that could mean waiting for a server, and the wait is about to end.
 func (w *waitState) read(ctx context.Context) error {
 	w.arrivals = w.conn.arrivals()
-	if err := w.collect(ctx); err != nil {
+	if err := w.collect(ctx); err != nil || len(w.batch) > 0 {
 		return err
 	}
 	return w.resync(ctx)

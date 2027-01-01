@@ -183,12 +183,14 @@ The four fronts (`channel`, `codex`, `opencode`, `antigravity`) outlive the serv
 Once a front has read the channel, a connection that is lost is dialed again until
 it is back, first after 100 ms and then at twice the wait each time, up to 5
 seconds, with one line on stderr when the wait begins and one when it is over. The
-server's history does not survive it, so the first delivery after a restart opens
-with the `[parley] gap:` line. Only a lost connection is waited for: a first
-connection that fails ends the front at once, and so does an answer that will not
-change, such as a refused login. `parley wait` is one call and not a front: it
-dials again once and then fails, with its cursor where it was. "What happens to live
-sessions" in `docs/line.md` says what the person at the keyboard sees.
+server's history does not survive it, so for a front that had a place in the
+channel the first delivery read after a restart opens with the `[parley] gap:` line.
+Only a lost connection is waited for, and a server that stops answering on one
+counts as lost: a first connection that fails ends the front at once, and so does a
+reply that refuses it, such as a refused login. `parley wait` is one call and not a
+front: it does not wait for a lost connection, and fails with its cursor where it
+was. "What happens to live sessions" in `docs/line.md` says what the person at the
+keyboard sees.
 
 ## channel: the Claude Code front
 

@@ -576,7 +576,8 @@ type Delivery struct {
 	Gap       bool
 	GapCursor Cursor
 
-	// ids are the transport IDs carried by this delivery, in order. They become
+	// ids are the transport IDs this delivery will have remembered, in order: those
+	// of its messages, less any from before a gap (see forget). They become
 	// de-duplication state only when the caller calls Deliverer.Commit, so a
 	// delivery that never reaches its destination is delivered again. pending
 	// mirrors them as a set, which is how a repeat inside one delivery is
@@ -603,7 +604,13 @@ type Delivery struct {
 }
 
 // IDs returns the transport IDs carried by this delivery, in order.
-func (d *Delivery) IDs() []string { return d.ids }
+func (d *Delivery) IDs() []string {
+	ids := make([]string, len(d.Messages))
+	for i, m := range d.Messages {
+		ids[i] = m.ID
+	}
+	return ids
+}
 
 // Empty reports whether there is nothing for the participant to see.
 func (d *Delivery) Empty() bool { return !d.Gap && len(d.Messages) == 0 }
@@ -619,7 +626,8 @@ func (d *Deliverer) Read(ctx context.Context, cursor Cursor) (*Delivery, error) 
 // messages, duplicates and messages held at a table do not end the wait: if
 // everything read was filtered out or held, Wait keeps waiting for the rest of
 // the timeout. It returns no later than
-// timeout+debounce after it was called, however busy the stream is. The
+// timeout+debounce after it was called, however busy the stream is, except that a
+// timeout of zero is a poll, which takes as long as its reads do. The
 // returned Delivery is never nil, even on error, so a partial batch collected
 // before a failure is not lost.
 //
@@ -629,15 +637,11 @@ func (d *Deliverer) Read(ctx context.Context, cursor Cursor) (*Delivery, error) 
 // the cursor the abandoned delivery started at.
 func (d *Deliverer) Wait(ctx context.Context, cursor Cursor, timeout, debounce time.Duration) (*Delivery, error) {
 	hard := time.Now().Add(timeout + debounce)
-	first := true
 	return d.collect(ctx, cursor, func(c Cursor, remaining time.Duration) ([]Message, Cursor, error) {
-		poll := first
-		first = false
 		if remaining > 0 {
 			return d.stream.Wait(ctx, c, remaining, debounce)
 		}
-		// A timeout of zero is a poll: one read, as long as it takes.
-		if poll {
+		if timeout <= 0 {
 			return d.stream.Read(ctx, c)
 		}
 		// With the timeout spent — the fetch after a gap reported at the end of

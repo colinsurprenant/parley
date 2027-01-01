@@ -643,6 +643,27 @@ func TestTheReadAfterAGapKeepsTheWaitsBound(t *testing.T) {
 	}
 }
 
+// heedful is a fake that refuses a context that is over, as the adapters do.
+type heedful struct{ fake }
+
+func (h *heedful) Read(ctx context.Context, c Cursor) ([]Message, Cursor, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, c, err
+	}
+	return h.fake.Read(ctx, c)
+}
+
+// TestAPollReadsPastAGap: with no timeout and no quiet window there is no bound to
+// hold the second read to, and what is queued after the gap comes with it.
+func TestAPollReadsPastAGap(t *testing.T) {
+	f := &heedful{fake{nick: "claude", gapPending: true}}
+	f.add("codex", "after the gap")
+	got, err := NewDeliverer(f, "claude").Wait(context.Background(), Cursor("9"), 0, 0)
+	if err != nil || !got.Gap || !equal(bodies(got.Messages), []string{"after the gap"}) {
+		t.Errorf("delivery %+v (%v), want the gap and the message after it", got, err)
+	}
+}
+
 // gapAfterBatch returns one message together with a gap, as a read does that was
 // under way when its history went, and has nothing more to say.
 type gapAfterBatch struct {
@@ -664,6 +685,9 @@ func TestMessagesReadBeforeAGapDoNotWaitForMore(t *testing.T) {
 	got, err := NewDeliverer(&gapAfterBatch{}, "claude").Wait(context.Background(), Cursor("0"), timeout, 0)
 	if err != nil || !got.Gap || !equal(bodies(got.Messages), []string{"before the gap"}) {
 		t.Fatalf("delivery %+v (%v), want the message and the gap", got, err)
+	}
+	if !equal(got.IDs(), []string{got.Messages[0].ID}) {
+		t.Errorf("the delivery carries ids %q, want its message's", got.IDs())
 	}
 	if elapsed := time.Since(start); elapsed > timeout/2 {
 		t.Errorf("the message was held for %v", elapsed)

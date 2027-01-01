@@ -1116,8 +1116,9 @@ func cmdSend(args []string) error {
 	sent, err := stream.NewDeliverer(s, *nick).Send(ctx, body)
 	if errors.Is(err, stream.ErrOutcomeUnknown) {
 		// The reader is usually an agent, and what it does with a failed command
-		// is run it again.
-		return fmt.Errorf("send: %w: do not send it again; ask in the channel whether it arrived", err)
+		// is run it again. How to find out is the skill's to say: it is not the same
+		// on a line, at a table and in a build.
+		return fmt.Errorf("send: %w: do not send it again until you know whether it arrived", err)
 	}
 	if err != nil {
 		return fmt.Errorf("send: %w", err)
