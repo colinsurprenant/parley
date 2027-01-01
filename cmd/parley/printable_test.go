@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // TestTextParleyDidNotWriteIsQuotedInAFailure: what git's stderr says, which a
@@ -53,8 +54,15 @@ func TestTextParleyDidNotWriteIsQuotedInAFailure(t *testing.T) {
 	}
 	_, _, gitErr := runGit(context.Background(), root, gitEnv(),
 		[]string{"-c", `alias.x=!printf 'error: \033[31mred\n' >&2; exit 1`, "x"}, []string{"x"})
+	// A byte that is not valid UTF-8 is no control character to a rune-wise check,
+	// and 0x9b opens an escape sequence on a terminal that takes 8-bit controls.
+	_, _, gitErr8 := runGit(context.Background(), root, gitEnv(),
+		[]string{"-c", `alias.x=!printf 'error: \2332J\n' >&2; exit 1`, "x"}, []string{"x"})
+	_, adminErr := worktreeAdminDir(filepath.Join(root, "bad\x9b2J"), filepath.Join(root, "wt"))
 	for _, tc := range []struct{ name, got, want string }{
 		{"git's failure line", message(gitErr), `"error: \x1b[31mred"`},
+		{"git's failure line, with an 8-bit control", message(gitErr8), `"error: \x9b2J"`},
+		{"a common git directory, with an 8-bit control", message(adminErr), `bad\x9b2J`},
 		{"a working directory that became a link", workdirMoved(link), `odd\x1b[31mred"`},
 		{"a working directory that cannot be resolved", unresolved, `odd\x1b[31mred/`},
 		{"a write a link sends to an odd directory", message(checkParentIn(mkdir(t, root, "wt"), "the worktree", filepath.Join(link, "x"))), `odd\x1b[31mred"`},
@@ -63,7 +71,7 @@ func TestTextParleyDidNotWriteIsQuotedInAFailure(t *testing.T) {
 		if tc.got == "" {
 			t.Errorf("%s: no failure", tc.name)
 		}
-		if hasControl(tc.got) {
+		if !plainText(tc.got) {
 			t.Errorf("%s: a control character reaches the terminal: %q", tc.name, tc.got)
 		}
 		if !strings.Contains(tc.got, tc.want) {
@@ -138,7 +146,7 @@ func TestAPathGitNamesIsQuotedInARefusal(t *testing.T) {
 		got["a current directory that cannot be reached"] = err.Error()
 	}
 	for name, text := range got {
-		if hasControl(text) {
+		if !plainText(text) {
 			t.Errorf("%s: a control character reaches the terminal: %q", name, text)
 		}
 		if !strings.Contains(text, `\x1b[31mred`) {
@@ -171,6 +179,10 @@ func TestAnExcludePathJSONWouldRewriteIsNotRecorded(t *testing.T) {
 		t.Errorf("excludeFileOf = %q, %q; want no path and a note that says why", path, note)
 	}
 }
+
+// plainText reports whether every byte of s is part of a printable rune: the check
+// is on the bytes a terminal gets, not only on the runes they decode to.
+func plainText(s string) bool { return utf8.ValidString(s) && !hasControl(s) }
 
 func mkdir(t *testing.T, elem ...string) string {
 	t.Helper()

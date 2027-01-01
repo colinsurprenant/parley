@@ -146,10 +146,12 @@ func (p *buildPlan) configRoots() []string {
 	return roots
 }
 
-// printable is s, or s quoted when it holds a control character, for a line that
-// quotes a path or an error the user's environment shaped.
+// printable is s, or s quoted when it holds a control character or a byte that is
+// not valid UTF-8, for a line that quotes a path or an error the user's environment
+// shaped. Such a byte is no rune, so hasControl does not see it, and a terminal
+// that takes 8-bit controls reads 0x9b as the start of an escape sequence.
 func printable(s string) string {
-	if hasControl(s) {
+	if hasControl(s) || !utf8.ValidString(s) {
 		return strconv.Quote(s)
 	}
 	return s

@@ -312,9 +312,9 @@ var gitOutputMax = 1 << 20
 const gitStderrMax = 64 << 10
 
 // git runs git without a shell and returns what it wrote to stdout. A failure
-// carries the line git said on stderr that names the cause, quoted when it holds a
-// control character (a hook or an alias writes there too), and output past
-// gitOutputMax is a failure too.
+// carries the line git said on stderr that names the cause, quoted when it is not
+// plain text (a hook or an alias writes there too), and output past gitOutputMax is
+// a failure too.
 func git(ctx context.Context, args ...string) (string, error) {
 	out, truncated, err := gitCapped(ctx, args...)
 	if err == nil && truncated {
