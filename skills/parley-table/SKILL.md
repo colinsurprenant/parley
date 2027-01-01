@@ -261,10 +261,10 @@ never echoes your own post back, so that order is your only guarantee that what
 went out is what you wrote. A `-` in place of the id or the ts, in the receipt
 or in another seat's header, means the transport did not report that field. For
 your own receipt the post still went: never resend it. If `send` fails saying
-the message may or may not have been posted, or is cut off before it says
-anything, do not send it again either: ask the chair at your terminal whether it
-arrived, and go by their word. Any other failure it reports posted nothing, and
-you may send it again. Saying at your terminal that you
+the message may or may not have been posted, or ends with neither its
+`[parley] sent` line nor an error, as when it is cut off, do not send it again
+either: ask the chair at your terminal whether it arrived, and go by their word.
+Any other error posted nothing, and you may send it again. Saying at your terminal that you
 posted reaches nobody.
 
 Writing a post, re-reading any deliveries that landed meanwhile, revising, then

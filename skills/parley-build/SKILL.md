@@ -721,13 +721,14 @@ state directory that is not yours is not the same participant. If you have no
 such text, you do not know which stream or which nick you are, so ask the human
 at your terminal and post nothing until they answer.
 
-If `send` fails saying the message may or may not have been posted, or is cut off
-before it says anything, do not send it again: the peer may hold it already, and a second copy would take a turn that
+If `send` fails saying the message may or may not have been posted, or ends with
+neither its `[parley] sent` line nor an error, as when it is cut off, do not send
+it again: the peer may hold it already, and a second copy would take a turn that
 is not yours. Ask the human at your terminal, who can see the channel and the
 peer's session, and send it again only on their word. That the channel does not
 show it proves nothing when the server has restarted: the peer may have had it
-before the history was lost. Any other failure it reports posted nothing, and you
-may send it again.
+before the history was lost. Any other error posted nothing, and you may send it
+again.
 
 Answering at your terminal does not reach the peer, and neither does saying that
 you replied.

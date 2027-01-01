@@ -1197,7 +1197,7 @@ func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 	// finished would otherwise set its deadline under whoever writes next.
 	stopWatch := watchCancel(ctx, func() { c.nc.SetWriteDeadline(time.Now()) })
 	defer stopWatch()
-	if _, err := c.nc.Write([]byte(b.String())); err != nil {
+	if n, err := c.nc.Write([]byte(b.String())); err != nil {
 		// Half a line may have gone out, so the connection is finished either
 		// way; what the caller is told about is its own context when that is
 		// what ended the write, since a wait reaching its deadline is a quiet
@@ -1205,9 +1205,14 @@ func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 		// the caller's, which can fire before the context has recorded it.
 		c.fail(&lostError{err})
 		if cerr := deadlineErr(ctx, err); cerr != nil {
-			return fmt.Errorf("irc: write to %s: %w", c.addr, cerr)
+			err = fmt.Errorf("irc: write to %s: %w", c.addr, cerr)
+		} else {
+			err = &lostError{fmt.Errorf("irc: write: %w", err)}
 		}
-		return &lostError{fmt.Errorf("irc: write: %w", err)}
+		if n == 0 {
+			err = &unsentError{err}
+		}
+		return err
 	}
 	return nil
 }

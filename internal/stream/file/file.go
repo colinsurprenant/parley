@@ -194,7 +194,8 @@ func (s *Stream) Send(ctx context.Context, body string) (_ stream.Message, err e
 		}
 	}
 	if n, err := f.Write(out); err != nil {
-		return stream.Message{}, appendError(s.path, n, err)
+		// The byte that closes a torn tail is not part of this message.
+		return stream.Message{}, appendError(s.path, n-(len(out)-len(line)), err)
 	}
 	// The flock is advisory and a stock `>>` takes none, so a line appended
 	// between the Stat and the write moves where this one landed. The write is
@@ -207,12 +208,12 @@ func (s *Stream) Send(ctx context.Context, body string) (_ stream.Message, err e
 	return stream.Message{ID: strconv.FormatInt(start, 10), Author: s.nick, TS: now, Body: body}, nil
 }
 
-// appendError is what a Send returns whose write failed after n bytes. With none
-// nothing was posted. With some, part of the line is in the file, and the next
-// writer closes it: a reader may then see the message or may not.
+// appendError is what a Send returns whose write failed after n bytes of its line.
+// With none nothing was posted. With some, part of the line is in the file, and the
+// next writer closes it: a reader may then see the message or may not.
 func appendError(path string, n int, err error) error {
 	err = fmt.Errorf("file stream: append to %s: %w", path, err)
-	if n == 0 {
+	if n <= 0 {
 		return err
 	}
 	return fmt.Errorf("%w (%w)", stream.ErrOutcomeUnknown, err)

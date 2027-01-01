@@ -25,7 +25,15 @@ func (s *ergoServer) stop(t *testing.T, sig syscall.Signal) {
 	if err := s.cmd.Process.Signal(sig); err != nil {
 		t.Fatalf("signal ergo: %v", err)
 	}
-	_ = s.cmd.Wait()
+	gone := make(chan struct{})
+	go func() { _ = s.cmd.Wait(); close(gone) }()
+	select {
+	case <-gone:
+	case <-time.After(15 * time.Second):
+		_ = s.cmd.Process.Kill()
+		<-gone
+		t.Fatalf("ergo did not end on %v and was killed", sig)
+	}
 }
 
 // start runs the stopped server again, on the same port and datastore.
@@ -548,6 +556,28 @@ func TestASendThatNeverWentOutSaysSo(t *testing.T) {
 	var unsent *unsentError
 	if _, err := c.request(testContext(t), nil); !errors.As(err, &unsent) {
 		t.Errorf("a request on a dead connection returned %v, want it marked as unsent", err)
+	}
+}
+
+// shortWrite is a socket whose write fails after n bytes.
+type shortWrite struct {
+	net.Conn
+	n int
+}
+
+func (s *shortWrite) Write([]byte) (int, error) { return s.n, syscall.EPIPE }
+
+// TestAWriteThatTookNoBytesIsUnsent: the count is the socket's own word on whether
+// anything left.
+func TestAWriteThatTookNoBytesIsUnsent(t *testing.T) {
+	for n, want := range map[int]bool{0: true, 1: false} {
+		near, far := net.Pipe()
+		defer far.Close()
+		err := newTestConn(&shortWrite{near, n}).writeLines(testContext(t), line{command: "PING"})
+		var unsent *unsentError
+		if errors.As(err, &unsent) != want || !isLost(err) {
+			t.Errorf("a write that failed after %d byte(s) returned %v (unsent %v), want unsent %v and a lost connection", n, err, !want, want)
+		}
 	}
 }
 
