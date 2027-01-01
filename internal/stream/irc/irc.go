@@ -74,8 +74,8 @@
 // participant stays in the channel between connections, and the history is
 // there for the next one.
 //
-// The adapter holds one connection, dialed on first use and re-dialed once by
-// the next call if it dies. One goroutine owns the socket: it answers PING,
+// The adapter holds one connection, dialed on first use and re-dialed by the
+// next call if it dies. One goroutine owns the socket: it answers PING,
 // hands each labeled reply to the request waiting for it, and wakes Wait when a
 // live message lands. That wake-up is only a wake-up — every message a
 // participant sees comes from CHATHISTORY, so a message that arrives while
@@ -96,9 +96,13 @@
 // would need transport security this adapter does not have, so it is refused
 // rather than discouraged; a password anyone types is likewise out of scope.
 //
-// One channel per adapter. There is no reconnect loop: a dead connection is
-// re-dialed once per call, and a server that stays down is an error the caller
-// sees. The nick this adapter carries is a parley nick unchanged: Open checks
+// One channel per adapter. By default a dead connection is re-dialed once per
+// call, and a server that stays down is an error the caller sees. A front opens
+// the stream with KeepConnected, and then a stop and restart of the server is an
+// outage its reads wait out; `parley send` opens it with DialFor, and then only
+// the connection is waited for, never the post (reconnect.go). The history does
+// not survive a restart, so the first read after one is a history gap. The nick
+// this adapter carries is a parley nick unchanged: Open checks
 // it against stream.ValidNick and adds no rule of its own, so what a particular
 // server will take is the server's to say — that grammar admits Unicode letters
 // and digits, and a server free to refuse some of them does so at the end of
@@ -167,6 +171,13 @@ type Stream struct {
 	sem    chan struct{}
 	conn   *conn
 	closed bool
+
+	// What to do without a connection, set by the options and then only read,
+	// and the outage in progress. See reconnect.go.
+	keep    bool
+	dialFor time.Duration
+	logf    func(format string, a ...any)
+	out     outage
 }
 
 // Open prepares the stream for the participant nick, with creds holding the
@@ -178,7 +189,7 @@ type Stream struct {
 // The credential store is not optional. Without it a connection could only join
 // anonymously, and the second parley process for a participant would be refused
 // the nick — which is the whole of what the account is for.
-func Open(spec Spec, nick string, creds Credentials) (*Stream, error) {
+func Open(spec Spec, nick string, creds Credentials, opts ...Option) (*Stream, error) {
 	if spec.Addr == "" || spec.Channel == "" {
 		return nil, errors.New("irc: incomplete stream spec")
 	}
@@ -188,7 +199,11 @@ func Open(spec Spec, nick string, creds Credentials) (*Stream, error) {
 	if creds == nil {
 		return nil, errors.New("irc: no credential store for the account this participant connects with")
 	}
-	return &Stream{spec: spec, nick: nick, creds: creds, sem: make(chan struct{}, 1)}, nil
+	s := &Stream{spec: spec, nick: nick, creds: creds, sem: make(chan struct{}, 1)}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s, nil
 }
 
 // Spec returns the canonical spelling of what this stream is.
@@ -214,9 +229,23 @@ func (s *Stream) Close() error {
 }
 
 // ensure returns the live connection, dialing and registering one if there is
-// none or the one there has died. One dial per call: a server that is down
-// stays down for this call, and the caller decides whether to try again.
+// none or the one there has died. How often it dials is the options' to say: once
+// without any, and otherwise as retry allows.
 func (s *Stream) ensure(ctx context.Context) (*conn, error) {
+	for {
+		c, err := s.connect(ctx)
+		if err == nil {
+			return c, nil
+		}
+		if err := s.retry(ctx, err); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// connect is one attempt of ensure. The slot is held for the attempt and not for
+// the wait between two, so a Close or another caller is never behind an outage.
+func (s *Stream) connect(ctx context.Context) (*conn, error) {
 	select {
 	case s.sem <- struct{}{}:
 		defer func() { <-s.sem }()
@@ -295,11 +324,15 @@ func (s *Stream) Send(ctx context.Context, body string) (stream.Message, error) 
 		}
 		return append(out, line{command: "BATCH", params: []string{"-" + batchID}})
 	})
+	// From the moment the request is made the message may be on the wire, and a
+	// connection that ends, a server that goes quiet or a caller that gives up
+	// says nothing about whether the server took it. That is reported as what it
+	// is and never retried: a second attempt could be a second post.
 	if err != nil {
-		return stream.Message{}, err
+		return stream.Message{}, fmt.Errorf("%w (%w)", stream.ErrOutcomeUnknown, err)
 	}
 	if len(resp) == 0 {
-		return stream.Message{}, errors.New("irc: the server acknowledged the message with nothing")
+		return stream.Message{}, fmt.Errorf("%w (irc: the server acknowledged the message with nothing)", stream.ErrOutcomeUnknown)
 	}
 	// The echo is the receipt: a BATCH opening our own message back at us. Any
 	// other reply to the label is the server refusing it, and says why.
@@ -373,7 +406,9 @@ func (s *Stream) Notice(ctx context.Context, nick, text string) error {
 // Read returns the messages after cursor, in the order the server replays them.
 // A zero cursor is the start of retained history, which is walked backwards
 // page by page and assembled in order. It does not block beyond the round trips
-// it takes.
+// it takes, unless the stream was opened with KeepConnected: then a connection
+// lost on the way is waited for, bounded only by ctx, and the read goes on from
+// where it was.
 func (s *Stream) Read(ctx context.Context, cursor stream.Cursor) ([]stream.Message, stream.Cursor, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, cursor, err
@@ -384,10 +419,36 @@ func (s *Stream) Read(ctx context.Context, cursor stream.Cursor) ([]stream.Messa
 	if err := checkCursor(cursor); err != nil {
 		return nil, cursor, err
 	}
+	var got []stream.Message
+	for {
+		msgs, next, err := s.readOnce(ctx, cursor)
+		got = append(got, msgs...)
+		if err == nil || errors.Is(err, stream.ErrHistoryGap) {
+			s.answered()
+			return got, next, err
+		}
+		if err := s.retry(ctx, err); err != nil {
+			return got, next, err
+		}
+		// A read cut short reports how far it got, and the next attempt goes on
+		// from there rather than collect the same messages twice.
+		if next != "" {
+			cursor = next
+		}
+	}
+}
+
+// readOnce is one attempt of Read.
+func (s *Stream) readOnce(ctx context.Context, cursor stream.Cursor) ([]stream.Message, stream.Cursor, error) {
 	c, err := s.ensure(ctx)
 	if err != nil {
 		return nil, cursor, err
 	}
+	return s.readOn(ctx, c, cursor)
+}
+
+// readOn reads on the connection c.
+func (s *Stream) readOn(ctx context.Context, c *conn, cursor stream.Cursor) ([]stream.Message, stream.Cursor, error) {
 	if cursor == "" {
 		return s.readHistory(ctx, c)
 	}
@@ -603,6 +664,9 @@ func (s *Stream) Wait(ctx context.Context, cursor stream.Cursor, timeout, deboun
 	// that never pauses from holding the wait open for as long as it keeps
 	// talking. Reading on each arrival rather than after the window is what
 	// keeps the bound honest: there is no read left to do when it arrives.
+	//
+	// A connection lost here ends the burst: what is in hand is handed over now,
+	// not after an outage, and the next call is the one that waits for the server.
 	for {
 		quiet := min(debounce, time.Until(hard))
 		if quiet <= 0 {
@@ -612,7 +676,15 @@ func (s *Stream) Wait(ctx context.Context, cursor stream.Cursor, timeout, deboun
 		select {
 		case <-w.arrivals:
 			t.Stop()
-			if err := w.read(readCtx); err != nil {
+			msgs, next, err := w.more(readCtx)
+			w.batch = append(w.batch, msgs...)
+			if next != "" {
+				w.cursor = next
+			}
+			if isLost(err) {
+				return w.batch, w.cursor, nil
+			}
+			if err != nil {
 				return w.batch, w.cursor, bounded(ctx, err)
 			}
 		case <-t.C:
@@ -665,6 +737,13 @@ func (w *waitState) read(ctx context.Context) error {
 		return err
 	}
 	return w.resync(ctx)
+}
+
+// more is read on the connection the wait already has, and on no other: with
+// messages in hand there is nothing to gain from waiting for a new one.
+func (w *waitState) more(ctx context.Context) ([]stream.Message, stream.Cursor, error) {
+	w.arrivals = w.conn.arrivals()
+	return w.stream.readOn(ctx, w.conn, w.cursor)
 }
 
 // collect reads from the cursor and appends whatever came back.

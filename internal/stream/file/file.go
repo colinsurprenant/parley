@@ -144,9 +144,9 @@ func (s *Stream) Send(ctx context.Context, body string) (_ stream.Message, err e
 		switch {
 		case err != nil:
 		case uerr != nil:
-			err = fmt.Errorf("file stream: unlock %s: %w", s.path, uerr)
+			err = fmt.Errorf("%w (file stream: unlock %s: %w)", stream.ErrOutcomeUnknown, s.path, uerr)
 		case cerr != nil:
-			err = fmt.Errorf("file stream: close %s: %w", s.path, cerr)
+			err = fmt.Errorf("%w (file stream: close %s: %w)", stream.ErrOutcomeUnknown, s.path, cerr)
 		}
 	}()
 	// The wait for the lock can outlast the caller: a cancel that landed while
@@ -194,7 +194,8 @@ func (s *Stream) Send(ctx context.Context, body string) (_ stream.Message, err e
 		}
 	}
 	if _, err := f.Write(out); err != nil {
-		return stream.Message{}, fmt.Errorf("file stream: append to %s: %w", s.path, err)
+		// Part of the line may be in the file, and the next writer closes it.
+		return stream.Message{}, fmt.Errorf("%w (file stream: append to %s: %w)", stream.ErrOutcomeUnknown, s.path, err)
 	}
 	// The flock is advisory and a stock `>>` takes none, so a line appended
 	// between the Stat and the write moves where this one landed. The write is

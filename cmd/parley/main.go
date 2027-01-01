@@ -1052,6 +1052,11 @@ func overCapBy(n int, remedy string) error {
 	return cfgErrf("the instructions would be %d UTF-16 code units, over Claude Code's cap of %d, which cuts off their end; shorten %s", n, primer.ClaudeInstructionsCap, remedy)
 }
 
+// sendDialFor is how long `parley send` tries to open its connection: enough for
+// a server stopped and started again by hand, and short beside what a harness
+// gives a command before it calls it stuck.
+const sendDialFor = 10 * time.Second
+
 func cmdSend(args []string) error {
 	fs := flag.NewFlagSet("parley send", flag.ContinueOnError)
 	fs.Usage = func() {
@@ -1082,7 +1087,7 @@ func cmdSend(args []string) error {
 	}
 	// Every flag is checked before stdin is touched: a misspelled flag must not
 	// consume a body the caller cannot hand over a second time.
-	s, canonical, err := openStream(*spec, *nick, *stateDir)
+	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.DialFor(sendDialFor, stderrLog("send")))
 	if err != nil {
 		return err
 	}
@@ -1109,6 +1114,11 @@ func cmdSend(args []string) error {
 	ctx, stop := signalContext()
 	defer stop()
 	sent, err := stream.NewDeliverer(s, *nick).Send(ctx, body)
+	if errors.Is(err, stream.ErrOutcomeUnknown) {
+		// The reader is usually an agent, and what it does with a failed command
+		// is run it again.
+		return fmt.Errorf("send: %w: do not send it again; ask in the channel whether it arrived", err)
+	}
 	if err != nil {
 		return fmt.Errorf("send: %w", err)
 	}
@@ -1327,7 +1337,7 @@ func cmdChannel(args []string) error {
 		}, *nick, *stateDir, l.gate)
 	}
 
-	s, canonical, err := openStream(*spec, *nick, *stateDir)
+	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(stderrLog("channel")))
 	if err != nil {
 		return err
 	}
@@ -1541,7 +1551,7 @@ func cmdCodex(args []string) error {
 		}
 	}
 
-	s, canonical, err := openStream(*spec, *nick, *stateDir)
+	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(stderrLog("codex")))
 	if err != nil {
 		return err
 	}
@@ -1828,7 +1838,10 @@ func checkNick(nick string) error {
 // opens it. Nothing is opened here, and nothing is created or connected to:
 // openStream is this plus the call, and `parley channel --check` is this alone,
 // so what is measured is spelled the way a launch spells it.
-func resolveSpec(spec string) (canonical string, open func(nick, stateDir string) (stream.Stream, error), err error) {
+//
+// The options are the IRC adapter's, for what to do without a connection. A file
+// stream has none to lose and takes no notice of them.
+func resolveSpec(spec string) (canonical string, open func(nick, stateDir string, opts ...irc.Option) (stream.Stream, error), err error) {
 	if spec == "" {
 		return "", nil, cfgErrf("--stream is required, e.g. --stream file:/path/to/chat.ndjson")
 	}
@@ -1855,7 +1868,7 @@ func resolveSpec(spec string) (canonical string, open func(nick, stateDir string
 		if err != nil {
 			return "", nil, cfgErrf("bad --stream %q: %v", spec, err)
 		}
-		return scheme + ":" + path, func(nick, _ string) (stream.Stream, error) {
+		return scheme + ":" + path, func(nick, _ string, _ ...irc.Option) (stream.Stream, error) {
 			s, err := file.Open(path, nick)
 			if err != nil {
 				return nil, err
@@ -1871,14 +1884,14 @@ func resolveSpec(spec string) (canonical string, open func(nick, stateDir string
 		if err != nil {
 			return "", nil, &configError{err: err}
 		}
-		return parsed.String(), func(nick, stateDir string) (stream.Stream, error) {
+		return parsed.String(), func(nick, stateDir string, opts ...irc.Option) (stream.Stream, error) {
 			// Every connection for this nick logs into the participant's own
 			// account, so that the pump holding the nick and the send answering
 			// it are two sessions of one account rather than two clients
 			// fighting over a nick. parley owns that account: it registers it on
 			// first use with a password nobody types, and keeps it under the
 			// state directory.
-			s, err := irc.Open(parsed, nick, irc.NewStateCredentials(stateDir, nick))
+			s, err := irc.Open(parsed, nick, irc.NewStateCredentials(stateDir, nick), opts...)
 			if err != nil {
 				return nil, &configError{err: err}
 			}
@@ -1894,16 +1907,25 @@ func resolveSpec(spec string) (canonical string, open func(nick, stateDir string
 // the --state-dir value: an adapter that keeps a credential for this
 // participant keeps it there, under the same <nick> directory as the lock and
 // the cursors.
-func openStream(spec, nick, stateDir string) (stream.Stream, string, error) {
+func openStream(spec, nick, stateDir string, opts ...irc.Option) (stream.Stream, string, error) {
 	canonical, open, err := resolveSpec(spec)
 	if err != nil {
 		return nil, "", err
 	}
-	s, err := open(nick, stateDir)
+	s, err := open(nick, stateDir, opts...)
 	if err != nil {
 		return nil, "", err
 	}
 	return s, canonical, nil
+}
+
+// stderrLog is where a verb says that it is waiting for its server and that it is
+// back: one line each on stderr, which the harness or a terminal keeps, made
+// plain because a server's own words can be in it.
+func stderrLog(verb string) func(format string, a ...any) {
+	return func(format string, a ...any) {
+		fmt.Fprintln(os.Stderr, codex.PlainLine("parley "+verb+": "+fmt.Sprintf(format, a...)))
+	}
 }
 
 // closeStream releases whatever the adapter holds open once a verb is done with

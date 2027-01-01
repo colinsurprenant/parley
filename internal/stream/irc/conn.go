@@ -120,9 +120,10 @@ const (
 	defaultMaxLines = 100
 )
 
-// registerTimeout bounds registration when the caller's context carries no
-// deadline of its own. A server that has accepted the connection but not
-// finished the handshake is not one to wait on for ever. Running out of this
+// registerTimeout bounds registration, unless the caller's context has an
+// earlier deadline of its own. A server that has accepted the connection but not
+// finished the handshake is not one to wait on for ever, nor for the hour a
+// front's Wait may have left. Running out of this
 // one is the i/o timeout it is; only a deadline the caller set is reported as
 // the context's (see deadlineErr).
 const registerTimeout = 30 * time.Second
@@ -221,7 +222,7 @@ func dial(ctx context.Context, addr, nick, channel string, creds Credentials) (*
 	var d net.Dialer
 	nc, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("irc: dial %s: %w", addr, err)
+		return nil, &lostError{fmt.Errorf("irc: dial %s: %w", addr, err)}
 	}
 	// The spec was checked when it was parsed; this checks what the name
 	// actually resolved to, before a password is put on the socket. A
@@ -273,9 +274,9 @@ func loopbackAddr(a net.Addr) error {
 // directly: the dispatcher's routing is built on caps that are not negotiated
 // yet, and everything here is a reply to something this function just sent.
 func (c *conn) register(ctx context.Context) error {
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(registerTimeout)
+	deadline := time.Now().Add(registerTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
 	}
 	if err := c.nc.SetDeadline(deadline); err != nil {
 		return fmt.Errorf("irc: %w", err)
@@ -312,7 +313,7 @@ func (c *conn) register(ctx context.Context) error {
 				return err
 			}
 		case "ERROR":
-			return fmt.Errorf("irc: register as %s: server said: %s", c.nick, l.trailing())
+			return &lostError{fmt.Errorf("irc: register as %s: server said: %s", c.nick, l.trailing())}
 		case "CAP":
 			switch strings.ToUpper(l.param(1)) {
 			case "LS":
@@ -780,7 +781,7 @@ func (c *conn) readReply(ctx context.Context) (line, error) {
 				return line{}, err
 			}
 		case "ERROR":
-			return line{}, fmt.Errorf("irc: register as %s: server said: %s", c.nick, l.trailing())
+			return line{}, &lostError{fmt.Errorf("irc: register as %s: server said: %s", c.nick, l.trailing())}
 		default:
 			return l, nil
 		}
@@ -876,7 +877,9 @@ func deadlineErr(ctx context.Context, err error) error {
 }
 
 // readLine reads one line, bounded: a line over the protocol's budget is not a
-// line this adapter can resynchronise after, so it ends the connection.
+// line this adapter can resynchronise after, so it ends the connection. Only the
+// socket's own failure is a lost connection: a line that is too long or does not
+// parse would be there again on the next one.
 func (c *conn) readLine() (line, error) {
 	var (
 		buf     []byte
@@ -902,7 +905,7 @@ func (c *conn) readLine() (line, error) {
 				buf = append(buf, frag...)
 			}
 		default:
-			return line{}, err
+			return line{}, &lostError{err}
 		}
 	}
 }
@@ -932,7 +935,7 @@ func (c *conn) dispatch(l line) {
 		_ = c.writeLines(context.Background(), line{command: "PONG", params: l.params, colon: true})
 		return
 	case "ERROR":
-		c.fail(fmt.Errorf("irc: server closed the connection: %s", l.trailing()))
+		c.fail(&lostError{fmt.Errorf("irc: server closed the connection: %s", l.trailing())})
 		return
 	}
 
@@ -1111,7 +1114,7 @@ func (c *conn) await(ctx context.Context, w *waiter, label string) ([]line, erro
 		}
 		return nil, c.connErr()
 	case <-t.C:
-		return nil, fmt.Errorf("irc: the server at %s took the request but did not answer label %s within %s", c.addr, label, replyTimeout)
+		return nil, &lostError{fmt.Errorf("irc: the server at %s took the request but did not answer label %s within %s", c.addr, label, replyTimeout)}
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -1165,7 +1168,9 @@ func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 		deadline = d
 	}
 	if err := c.nc.SetWriteDeadline(deadline); err != nil {
-		return fmt.Errorf("irc: %w", err)
+		// Only a closed socket refuses one: the connection ended since the caller
+		// last looked.
+		return &lostError{fmt.Errorf("irc: %w", err)}
 	}
 	// A context with no deadline still has to be able to interrupt a write that
 	// is going nowhere. The watch is joined by this defer, which runs before
@@ -1179,11 +1184,11 @@ func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 		// what ended the write, since a wait reaching its deadline is a quiet
 		// timeout and not a failure. That includes a socket deadline armed at
 		// the caller's, which can fire before the context has recorded it.
-		c.fail(err)
+		c.fail(&lostError{err})
 		if cerr := deadlineErr(ctx, err); cerr != nil {
 			return fmt.Errorf("irc: write to %s: %w", c.addr, cerr)
 		}
-		return fmt.Errorf("irc: write: %w", err)
+		return &lostError{fmt.Errorf("irc: write: %w", err)}
 	}
 	return nil
 }

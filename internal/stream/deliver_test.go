@@ -615,6 +615,77 @@ func TestGapAtTheDeadlineDoesNotExtendTheWait(t *testing.T) {
 	}
 }
 
+// stuckAfterGap is gapOnDeadline over a stream that then does not answer, as a
+// server that went away again does not.
+type stuckAfterGap struct{ gapOnDeadline }
+
+func (g *stuckAfterGap) Read(ctx context.Context, c Cursor) ([]Message, Cursor, error) {
+	<-ctx.Done()
+	return nil, c, ctx.Err()
+}
+
+// TestTheReadAfterAGapKeepsTheWaitsBound: the gap is the delivery then, and what
+// the read did not bring back is the next Wait's to collect.
+func TestTheReadAfterAGapKeepsTheWaitsBound(t *testing.T) {
+	const timeout, debounce = 50 * time.Millisecond, 100 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	got, err := NewDeliverer(&stuckAfterGap{}, "claude").Wait(ctx, Cursor("9"), timeout, debounce)
+	if err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	if !got.Gap || len(got.Messages) != 0 || got.Cursor != "0" {
+		t.Errorf("delivery %+v, want the gap alone and the cursor it restarts from", got)
+	}
+	if elapsed := time.Since(start); elapsed > timeout+debounce+2*time.Second {
+		t.Errorf("returned after %v, past the %v it promises", elapsed, timeout+debounce)
+	}
+}
+
+// gapAfterBatch returns one message together with a gap, as a read does that was
+// under way when its history went, and has nothing more to say.
+type gapAfterBatch struct {
+	fake
+	gapped bool
+}
+
+func (g *gapAfterBatch) Wait(ctx context.Context, c Cursor, timeout, debounce time.Duration) ([]Message, Cursor, error) {
+	if !g.gapped {
+		g.gapped = true
+		return []Message{g.add("codex", "before the gap")}, Cursor("0"), &HistoryGapError{Cursor: "1", Restart: "0"}
+	}
+	return nil, c, sleep(ctx, timeout)
+}
+
+func TestMessagesReadBeforeAGapDoNotWaitForMore(t *testing.T) {
+	const timeout = 5 * time.Second
+	start := time.Now()
+	got, err := NewDeliverer(&gapAfterBatch{}, "claude").Wait(context.Background(), Cursor("0"), timeout, 0)
+	if err != nil || !got.Gap || !equal(bodies(got.Messages), []string{"before the gap"}) {
+		t.Fatalf("delivery %+v (%v), want the message and the gap", got, err)
+	}
+	if elapsed := time.Since(start); elapsed > timeout/2 {
+		t.Errorf("the message was held for %v", elapsed)
+	}
+}
+
+// rejectsItsOwnRestart is an adapter fault: every position is a gap, the one it
+// gave to restart from included.
+type rejectsItsOwnRestart struct{ fake }
+
+func (r *rejectsItsOwnRestart) Wait(ctx context.Context, c Cursor, timeout, debounce time.Duration) ([]Message, Cursor, error) {
+	return nil, Cursor("0"), &HistoryGapError{Cursor: c, Restart: "0"}
+}
+
+func TestAGapAtTheRestartCursorIsAnErrorAndNotALoop(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := NewDeliverer(&rejectsItsOwnRestart{}, "claude").Wait(ctx, Cursor("9"), time.Minute, 0); !errors.Is(err, ErrHistoryGap) {
+		t.Errorf("Wait returned %v, want the gap", err)
+	}
+}
+
 func TestWaitTimeoutOnEmptyStream(t *testing.T) {
 	const timeout = 200 * time.Millisecond
 	f := &fake{nick: "claude"}

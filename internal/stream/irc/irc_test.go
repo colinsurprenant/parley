@@ -621,20 +621,12 @@ func TestRedialsAfterTheConnectionDies(t *testing.T) {
 	c := heldConn(t, a)
 	c.nc.Close()
 
-	// The server needs a moment to notice the socket is gone and free the
-	// nick; until it has, re-registering is refused as a nick in use, which is
-	// the same answer a second process would get. Retrying is the caller's
-	// business, and one retry per call is what the adapter promises.
-	deadline := time.Now().Add(10 * time.Second)
-	var err error
-	for time.Now().Before(deadline) {
-		if _, err = a.Send(testContext(t), "after the connection died"); err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if err != nil {
-		t.Fatalf("Send after the connection died never succeeded: %v", err)
+	// The re-dial needs no second try: the account makes it one more session of a
+	// client the server already has, whether or not it has noticed that the old
+	// socket is gone, so the nick is never in use by a ghost.
+	<-c.done
+	if _, err := a.Send(testContext(t), "after the connection died"); err != nil {
+		t.Fatalf("Send after the connection died: %v", err)
 	}
 	more, next, err := a.Read(testContext(t), cursor)
 	if err != nil {

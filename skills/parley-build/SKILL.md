@@ -721,6 +721,12 @@ state directory that is not yours is not the same participant. If you have no
 such text, you do not know which stream or which nick you are, so ask the human
 at your terminal and post nothing until they answer.
 
+If `send` fails saying the message may or may not have been posted, do not send
+it again: the peer may hold it already, and a second copy would take a turn that
+is not yours. Ask the human at your terminal whether it is in the channel, and
+send it again only if it is not. Any other failure posted nothing, and you may
+send it again.
+
 Answering at your terminal does not reach the peer, and neither does saying that
 you replied.
 

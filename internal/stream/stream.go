@@ -84,7 +84,8 @@ type Stream interface {
 	// message, which are the transport's to assign, never the caller's. A field
 	// the transport did not report comes back as its zero value: the post has
 	// happened by then, so that is not an error, and Receipt says so. On an
-	// error nothing was posted, or the transport cannot say whether anything was.
+	// error nothing was posted, unless it matches ErrOutcomeUnknown: then the
+	// transport cannot say, and sending the message again could post it twice.
 	Send(ctx context.Context, body string) (Message, error)
 
 	// Read returns every message after cursor, in stream order, along with the
@@ -107,6 +108,11 @@ type Stream interface {
 type Reader interface {
 	Read(ctx context.Context, cursor Cursor) ([]Message, Cursor, error)
 }
+
+// ErrOutcomeUnknown matches, via errors.Is, a Send that failed after the message
+// may have left: a connection that ended before the server's answer, or an answer
+// that never came. No adapter retries one.
+var ErrOutcomeUnknown = errors.New("the message may or may not have been posted")
 
 // ErrHistoryGap matches every history-gap error via errors.Is; use
 // *HistoryGapError with errors.As to recover the cursors.
