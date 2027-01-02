@@ -445,6 +445,10 @@ func (p *Pump) logf(format string, a ...any) {
 // working directory, which is what lets `codex` find the same session state the
 // human's terminal does, and it gets no stdin: a queue call has nothing to read.
 func ExecRunner(bin string) Runner {
+	return execRunner(bin, nil)
+}
+
+func execRunner(bin string, queued func(context.Context, string)) Runner {
 	return func(ctx context.Context, argv []string) error {
 		callCtx, cancel := context.WithTimeout(ctx, callTimeout)
 		defer cancel()
@@ -459,9 +463,6 @@ func ExecRunner(bin string) Runner {
 		cmd.WaitDelay = waitDelay
 
 		err := cmd.Run()
-		if err == nil {
-			return nil
-		}
 		// ErrWaitDelay is exec saying the pipes outlived the process, and only
 		// that: it is returned when "the process exits with a successful status
 		// code but its output pipes are not closed before the command's
@@ -471,7 +472,10 @@ func ExecRunner(bin string) Runner {
 		// a pipe it inherited is codex's business and says nothing about the
 		// queue. Reporting it as a failure would stop the pump and re-deliver a
 		// message the thread already has.
-		if errors.Is(err, exec.ErrWaitDelay) {
+		if err == nil || errors.Is(err, exec.ErrWaitDelay) {
+			if queued != nil {
+				queued(ctx, stdout.String())
+			}
 			return nil
 		}
 		// Said plainly, because "signal: killed" on its own reads as codex

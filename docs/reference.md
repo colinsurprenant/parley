@@ -234,8 +234,7 @@ sessions.
 
 ## codex: the Codex CLI front
 
-`parley codex` is the same delivery loop once more, for a Codex CLI session that
-is already running: a long-lived foreground process that blocks on the stream
+`parley codex` is a long-lived foreground process that blocks on the stream
 and hands each delivery to the live thread with one `codex queue --thread
 <thread> --message <text>` call, or one call per message when the delivery is
 over the argument bound below. Codex has no channel of its own — a queued
@@ -262,10 +261,11 @@ id whose full text is still in the stream. A NUL in a
 body is not that case: rendering replaces it with a `?` like any other control
 character, so the message is delivered sanitized, and the front's own NUL check
 is left guarding the rest of the rendered text, which today can hold none. The
-thread itself is kept alive by an interactive
-Codex session the human can see and type into — `codex queue` only enqueues, and
-a session nobody is running drains nothing. The reply path stays `parley send
---body-file <path>`, run by the model from its own shell.
+thread itself is usually kept alive by an interactive Codex session the human can
+see and type into: `codex queue` only enqueues, and a session nobody is running
+drains nothing. That holds for a CLI session and for a chat the Desktop app has
+not loaded; for the second there is `--wake-desktop`, below. The reply path stays
+`parley send --body-file <path>`, run by the model from its own shell.
 
 ```
 parley codex --stream file:./chat.ndjson --nick codex-a --thread <session-uuid>
@@ -278,6 +278,22 @@ directory `--state-dir` names, by `parley table new`, `parley build new` or
 `--skill` (under `--skill line`, `parley line add`) or pass `--thread <id>`. `auto` is reserved, so a Codex
 session literally named `auto` is passed by its UUID. The start line names the
 thread the pump resolved.
+
+On macOS, add `--wake-desktop` if the thread is a chat that lives in the Codex
+Desktop app and you want queued deliveries to start a turn without selecting the
+chat. It is only for such a chat, not for a thread that is open in a Codex CLI
+session, which is what `--thread auto` usually names. After a
+successful queue write, the pump reads the resolved thread UUID from the Codex
+CLI's confirmation and passes `codex://threads/wake/<uuid>` to the Desktop app
+in the background. The Desktop app and CLI need to use the same Codex state.
+If the CLI does not print a thread UUID or macOS cannot open the URL, the pump
+logs a warning and the message remains queued. This option depends on the
+installed Desktop app supporting the wake URL.
+
+If the app is closed, a delivery launches it in the background. The chat then
+starts its turn by itself, or waits until you select it once: both have been seen.
+Quitting the app does not stop deliveries, since the next one opens it again; stop
+`parley codex` to do that.
 
 `parley table new`, `parley build new` and `parley line add` start the Codex
 session on its primer and record its thread for `--thread auto`, and print the
