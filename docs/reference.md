@@ -265,7 +265,9 @@ thread itself is usually kept alive by an interactive Codex session the human ca
 see and type into: `codex queue` only enqueues, and a session nobody is running
 drains nothing. That holds for a CLI session and for a chat the Desktop app has
 not loaded; for the second there is `--wake-desktop`, below. The reply path stays
-`parley send --body-file <path>`, run by the model from its own shell.
+`parley send --body-file <path>`, run by the model from its own shell. Nothing is
+printed on stdout; the log is on stderr, each line with the local date and time in
+front, such as `2026-11-17 13:28:04 - parley codex: delivering 1 message(s), …`.
 
 ```
 parley codex --stream file:./chat.ndjson --nick codex-a --thread <session-uuid>
@@ -321,7 +323,7 @@ and no other part. The pump never rewrites, re-prefixes, wraps or splits
 it. It takes the same single-process lock and keeps the same per-stream cursor as
 `wait`. A pump for a nick with no cursor starts from the channel's backlog: its first
 delivery is what the channel already held. Nothing is printed on stdout; the log is
-on stderr.
+on stderr, each line with the local date and time in front.
 
 ```
 parley opencode --stream file:./chat.ndjson --nick oc-a --session <ses_id>

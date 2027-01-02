@@ -1091,7 +1091,7 @@ func cmdSend(args []string) error {
 	}
 	// Every flag is checked before stdin is touched: a misspelled flag must not
 	// consume a body the caller cannot hand over a second time.
-	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.DialFor(sendDialFor, stderrLog("send")))
+	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.DialFor(sendDialFor, verbLog(os.Stderr, "send")))
 	if err != nil {
 		return err
 	}
@@ -1342,7 +1342,7 @@ func cmdChannel(args []string) error {
 		}, *nick, *stateDir, l.gate)
 	}
 
-	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(stderrLog("channel")))
+	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(verbLog(os.Stderr, "channel")))
 	if err != nil {
 		return err
 	}
@@ -1534,6 +1534,9 @@ func cmdCodex(args []string) error {
 	if err != nil {
 		return err
 	}
+	log := stampedLog{w: os.Stderr, now: time.Now}
+	// The last of an option given twice is the one that counts.
+	gate = append(gate, stream.WithNoticeLog(log))
 	// There is no default thread: a pump pointed at nothing would queue every
 	// delivery into a session that does not exist. The one way to find it is the
 	// record the seat's start wrote, and only when asked for by name.
@@ -1560,7 +1563,7 @@ func cmdCodex(args []string) error {
 		}
 	}
 
-	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(stderrLog("codex")))
+	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(verbLog(log, "codex")))
 	if err != nil {
 		return err
 	}
@@ -1593,14 +1596,14 @@ func cmdCodex(args []string) error {
 
 	runner := codex.ExecRunner(bin)
 	if *wakeDesktop {
-		runner = codex.DesktopRunner(bin, os.Stderr)
+		runner = codex.DesktopRunner(bin, log)
 	}
 	pump, err := codex.New(codex.Config{
 		Deliverer: stream.NewDeliverer(s, *nick, gate...),
 		Cursors:   dir,
 		Thread:    threadID,
 		Debounce:  *debounce,
-		Log:       os.Stderr,
+		Log:       log,
 		Run:       runner,
 	})
 	if err != nil {
@@ -1608,8 +1611,9 @@ func cmdCodex(args []string) error {
 	}
 	ctx, stop := signalContext()
 	defer stop()
-	fmt.Fprintf(os.Stderr, "parley codex: %s as %s into Codex thread %s via %s%s\n", canonical, *nick, threadID, bin, source)
+	fmt.Fprintf(log, "parley codex: %s as %s into Codex thread %s via %s%s\n", canonical, *nick, threadID, bin, source)
 	if err := pump.Run(ctx); err != nil {
+		fmt.Fprintln(log, "parley codex: stopped by the error below")
 		return fmt.Errorf("codex: %w", err)
 	}
 	return nil
@@ -1932,13 +1936,31 @@ func openStream(spec, nick, stateDir string, opts ...irc.Option) (stream.Stream,
 	return s, canonical, nil
 }
 
-// stderrLog is where a verb says that it is waiting for its server and that it is
-// back: one line each on stderr, which the harness or a terminal keeps, made
-// plain because a server's own words can be in it.
-func stderrLog(verb string) func(format string, a ...any) {
+// verbLog is where a verb says that it is waiting for its server and that it is
+// back: one line each on w, made plain because a server's own words can be in it.
+// On stderr that is a terminal for send and the pumps. For channel it is Claude
+// Code, which keeps only what a server prints before it has connected (seen on
+// 2.1.358), so nobody reads these lines there.
+func verbLog(w io.Writer, verb string) func(format string, a ...any) {
 	return func(format string, a ...any) {
-		fmt.Fprintln(os.Stderr, codex.PlainLine("parley "+verb+": "+fmt.Sprintf(format, a...)))
+		fmt.Fprintln(w, codex.PlainLine("parley "+verb+": "+fmt.Sprintf(format, a...)))
 	}
+}
+
+// stampedLog puts the local date and time in front of each entry written to w. It
+// is the log of the pumps a person runs in a terminal and reads hours later. One
+// Write is one entry, which is how fmt's Fprint functions call it, and it stays
+// one Write on w, so entries of two goroutines do not mix.
+type stampedLog struct {
+	w   io.Writer
+	now func() time.Time
+}
+
+func (l stampedLog) Write(p []byte) (int, error) {
+	if _, err := l.w.Write(append([]byte(l.now().Format("2006-01-02 15:04:05 - ")), p...)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // closeStream releases whatever the adapter holds open once a verb is done with

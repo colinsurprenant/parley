@@ -91,6 +91,9 @@ func cmdOpencode(args []string) error {
 	if err != nil {
 		return err
 	}
+	log := stampedLog{w: os.Stderr, now: time.Now}
+	// The last of an option given twice is the one that counts.
+	gate = append(gate, stream.WithNoticeLog(log))
 	// The spec is checked here, where nothing is opened, so that a bad --stream
 	// is refused before the server is asked anything.
 	if _, _, err := resolveSpec(*spec); err != nil {
@@ -125,7 +128,7 @@ func cmdOpencode(args []string) error {
 		return err
 	}
 
-	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(stderrLog("opencode")))
+	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(verbLog(log, "opencode")))
 	if err != nil {
 		return err
 	}
@@ -163,15 +166,16 @@ func cmdOpencode(args []string) error {
 		Client:    target.client,
 		Discovery: target.discovery,
 		Debounce:  *debounce,
-		Log:       os.Stderr,
+		Log:       log,
 	})
 	if err != nil {
 		return err
 	}
 	ctx, stop := signalContext()
 	defer stop()
-	fmt.Fprintf(os.Stderr, "parley opencode: %s as %s into OpenCode session %s on %s (OpenCode %s)%s\n", canonical, *nick, sessionID, target.where, target.version, source)
+	fmt.Fprintf(log, "parley opencode: %s as %s into OpenCode session %s on %s (OpenCode %s)%s\n", canonical, *nick, sessionID, target.where, target.version, source)
 	if err := pump.Run(ctx); err != nil {
+		fmt.Fprintln(log, "parley opencode: stopped by the error below")
 		return fmt.Errorf("opencode: %w", err)
 	}
 	return nil
