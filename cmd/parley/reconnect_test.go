@@ -153,6 +153,11 @@ func TestEveryFrontOutlivesAServerRestart(t *testing.T) {
 			t.Errorf("parley %s did not end within %s\nstderr: %s", verb, childDeadline, f.stderr.String())
 		}
 	}
+	// The pumps of a terminal (issue #26): the start, each delivery, the outage and
+	// the end all say when.
+	for _, verb := range []string{"codex", "opencode"} {
+		wantStamped(t, "parley "+verb, fronts[verb].stderr.String())
+	}
 	stopServer(t, server, serverErr, done)
 }
 
