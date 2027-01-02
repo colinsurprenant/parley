@@ -34,7 +34,7 @@ since the post has happened and a non-zero exit would invite a duplicate. That
 holds when the reader of the receipt has gone away too: `send` ignores SIGPIPE
 for the write, so a closed stdout never turns a post that was made into a
 failure.
-A `send` that cannot open its connection to an `irc:` stream keeps trying for 10
+A `send` that cannot open its connection to an `irc:` stream keeps trying for 5
 seconds, saying so on stderr, which rides out a server that is being restarted;
 nothing has been posted by then, and it fails with exit 1. Once the post has been
 written it is never tried again. If the connection ends, or the server goes quiet,

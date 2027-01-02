@@ -161,7 +161,7 @@ func TestEveryFrontOutlivesAServerRestart(t *testing.T) {
 func TestSendSaysWhatIsKnownOfAPost(t *testing.T) {
 	t.Run("no server", func(t *testing.T) {
 		start := time.Now()
-		res := runParley(t, "", "send", "--stream", "irc://"+freeAddr(t)+"/x", "--nick", "alpha", "--state-dir", t.TempDir(), "--", "hello")
+		res := runParleyWithin(t, childDeadline, "send", "--stream", "irc://"+freeAddr(t)+"/x", "--nick", "alpha", "--state-dir", t.TempDir(), "--", "hello")
 		if res.code != exitRuntime || !strings.Contains(res.stderr, "connection refused") || !strings.Contains(res.stderr, "nothing has been sent") || strings.Contains(res.stderr, "may or may not") {
 			t.Errorf("exit %d, stderr:\n%s", res.code, res.stderr)
 		}
@@ -175,7 +175,7 @@ func TestSendSaysWhatIsKnownOfAPost(t *testing.T) {
 		_, serverErr, _ := startServer(t, records, "--listen", addr, "--datastore", filepath.Join(root, "ds"), "--ergo-bin", ergo)
 		waitListening(t, addr, serverErr)
 		relay := cutAfterPost(t, addr)
-		res := runParley(t, "", "send", "--stream", "irc://"+relay+"/x", "--nick", "alpha", "--state-dir", t.TempDir(), "--", "hello")
+		res := runParleyWithin(t, childDeadline, "send", "--stream", "irc://"+relay+"/x", "--nick", "alpha", "--state-dir", t.TempDir(), "--", "hello")
 		if res.code != exitRuntime || res.stdout != "" || !strings.Contains(res.stderr, stream.ErrOutcomeUnknown.Error()) || !strings.Contains(res.stderr, "do not send it again") {
 			t.Errorf("exit %d, stdout %q, stderr:\n%s", res.code, res.stdout, res.stderr)
 		}

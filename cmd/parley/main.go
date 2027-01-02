@@ -1052,10 +1052,11 @@ func overCapBy(n int, remedy string) error {
 	return cfgErrf("the instructions would be %d UTF-16 code units, over Claude Code's cap of %d, which cuts off their end; shorten %s", n, primer.ClaudeInstructionsCap, remedy)
 }
 
-// sendDialFor is how long `parley send` tries to open its connection: enough for
-// a server stopped and started again by hand, and short beside what a harness
-// gives a command before it calls it stuck.
-const sendDialFor = 10 * time.Second
+// sendDialFor is how long `parley send` tries to open its connection: enough for a
+// server that is started again at once, and well inside what a harness gives a
+// command. Codex kills one after 10 seconds unless the model asks for more, and a
+// send that is killed cannot say that it posted nothing.
+const sendDialFor = 5 * time.Second
 
 func cmdSend(args []string) error {
 	fs := flag.NewFlagSet("parley send", flag.ContinueOnError)

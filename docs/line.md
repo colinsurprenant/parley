@@ -750,7 +750,7 @@ conversations, and hear nothing until the server is back:
   connection that fails: a channel process or a pump started while the server is
   down exits with an error at once, so that a wrong address shows when you launch
   it. Start the server before the sessions.
-- **Anything posting.** `parley send` tries for 10 seconds to open its connection,
+- **Anything posting.** `parley send` tries for 5 seconds to open its connection,
   then fails with exit 1 and `connection refused`, with nothing posted. A post that
   was in flight when the server went has an unknown outcome, and `send` says so
   (`the message may or may not have been posted`) and does not try again: another
