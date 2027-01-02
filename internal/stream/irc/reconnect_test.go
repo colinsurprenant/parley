@@ -165,7 +165,10 @@ func TestAWaitOutlivesTwoRestarts(t *testing.T) {
 		log.waitFor(t, 2*n+1)
 		srv.start(t)
 		log.waitFor(t, 2*n+2)
+		// Finding the gap takes three requests, and the read after it a fourth: only
+		// then is the next one the post's.
 		c := heldConn(t, a)
+		waitAnswered(t, c, 3)
 		asked := c.labels.Load()
 		// The session's own post is not delivered back to it, so the Wait goes on,
 		// from a position in this history that the next restart takes away.
@@ -294,7 +297,7 @@ func TestAnOutageKeepsEveryBound(t *testing.T) {
 	srv.stop(t, syscall.SIGKILL)
 
 	start := time.Now()
-	msgs, next, err := a.Wait(context.Background(), cursor, 400*time.Millisecond, 50*time.Millisecond)
+	msgs, next, err := a.Wait(testContext(t), cursor, 400*time.Millisecond, 50*time.Millisecond)
 	if err != nil || len(msgs) != 0 || next != cursor {
 		t.Errorf("a Wait that ended in the outage returned (%q, %q, %v), want nothing, the same cursor and no error", bodies(msgs), next, err)
 	}
@@ -460,7 +463,7 @@ func TestASendWaitsOnlyForItsConnection(t *testing.T) {
 
 	var log logLines
 	start := time.Now()
-	_, err := openWith(t, srv, channel, "alpha", DialFor(300*time.Millisecond, log.logf)).Send(context.Background(), "never")
+	_, err := openWith(t, srv, channel, "alpha", DialFor(300*time.Millisecond, log.logf)).Send(testContext(t), "never")
 	if !errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, stream.ErrOutcomeUnknown) {
 		t.Errorf("a send with no server returned %v, want connection refused and a known outcome", err)
 	}
@@ -836,7 +839,7 @@ func TestCloseEndsADialThatIsWaiting(t *testing.T) {
 	a := openWith(t, &ergoServer{Addr: "127.0.0.1:" + freePort(t), State: t.TempDir()}, "#x", "alpha", DialFor(time.Minute, t.Logf))
 	done := make(chan error, 1)
 	go func() {
-		_, err := a.Send(context.Background(), "never")
+		_, err := a.Send(testContext(t), "never")
 		done <- err
 	}()
 	// By now the waits are 1.6 seconds and more.
@@ -924,7 +927,7 @@ func TestDialForBoundsAHandshakeToo(t *testing.T) {
 	defer l.Close()
 	a := openWith(t, &ergoServer{Addr: l.Addr().String(), State: t.TempDir()}, "#x", "alpha", DialFor(300*time.Millisecond, t.Logf))
 	start := time.Now()
-	_, err = a.Send(context.Background(), "never")
+	_, err = a.Send(testContext(t), "never")
 	if err == nil || errors.Is(err, stream.ErrOutcomeUnknown) || !strings.Contains(err.Error(), "within 300ms") {
 		t.Errorf("a send to a silent server returned %v, want that there was no connection in time", err)
 	}

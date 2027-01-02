@@ -97,7 +97,9 @@ func TestEveryFrontOutlivesAServerRestart(t *testing.T) {
 	}
 	post := func(text string) {
 		t.Helper()
-		mustRun(t, "", "send", "--stream", spec, "--nick", "peer", "--state-dir", stateDir, "--", text)
+		if res := runParleyWithin(t, childDeadline, "send", "--stream", spec, "--nick", "peer", "--state-dir", stateDir, "--", text); res.code != exitOK {
+			t.Fatalf("send exited %d\nstderr: %s", res.code, res.stderr)
+		}
 	}
 	each := func(what string, ok func(f front) bool) {
 		t.Helper()
