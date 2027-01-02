@@ -25,7 +25,7 @@ func lineChannelArgs(root string) []string {
 // render of the primer package's lineSample(), on every front. The line form has
 // no target or worktree, so nothing here is substituted.
 func TestPrimerLineFormIsByteForByteTheGolden(t *testing.T) {
-	for _, front := range []string{"claude", "codex", "opencode"} {
+	for _, front := range []string{"claude", "codex", "opencode", "antigravity"} {
 		want, err := os.ReadFile(filepath.Join("..", "..", "internal", "primer", "testdata", "line-"+front+".golden"))
 		if err != nil {
 			t.Fatalf("read the golden render: %v", err)

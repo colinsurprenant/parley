@@ -621,20 +621,12 @@ func TestRedialsAfterTheConnectionDies(t *testing.T) {
 	c := heldConn(t, a)
 	c.nc.Close()
 
-	// The server needs a moment to notice the socket is gone and free the
-	// nick; until it has, re-registering is refused as a nick in use, which is
-	// the same answer a second process would get. Retrying is the caller's
-	// business, and one retry per call is what the adapter promises.
-	deadline := time.Now().Add(10 * time.Second)
-	var err error
-	for time.Now().Before(deadline) {
-		if _, err = a.Send(testContext(t), "after the connection died"); err == nil {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if err != nil {
-		t.Fatalf("Send after the connection died never succeeded: %v", err)
+	// The re-dial needs no second try: the account makes it one more session of a
+	// client the server already has, whether or not it has noticed that the old
+	// socket is gone, so the nick is never in use by a ghost.
+	<-c.done
+	if _, err := a.Send(testContext(t), "after the connection died"); err != nil {
+		t.Fatalf("Send after the connection died: %v", err)
 	}
 	more, next, err := a.Read(testContext(t), cursor)
 	if err != nil {
@@ -750,6 +742,9 @@ func TestASilentServerDoesNotHangARequest(t *testing.T) {
 	}
 	if elapsed > 5*time.Second {
 		t.Errorf("the send took %v to give up, with a %v deadline", elapsed, replyTimeout)
+	}
+	if !heldConn(t, a).isDead() {
+		t.Error("the connection that went quiet is kept for the next call")
 	}
 	for _, want := range []string{srv.Addr, "did not answer", replyTimeout.String()} {
 		if !strings.Contains(err.Error(), want) {
@@ -2065,7 +2060,14 @@ func TestWaitDoesNotQueueBehindAHandshake(t *testing.T) {
 	srv.pause(t)
 	stuck := make(chan error, 1)
 	go func() { stuck <- sendErr(a, context.Background(), "into a handshake that never finishes") }()
-	time.Sleep(300 * time.Millisecond)
+	// The send has to be the one in the handshake before the wait starts, or the
+	// wait would run its own and never contend. A call with no connection to use
+	// holds sem from just before it dials until the handshake ends.
+	for deadline := time.Now().Add(10 * time.Second); len(a.sem) == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the send never started its handshake")
+		}
+	}
 
 	const (
 		timeout  = 300 * time.Millisecond

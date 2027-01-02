@@ -16,6 +16,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/colinsurprenant/parley/internal/antigravity"
 	"github.com/colinsurprenant/parley/internal/channel"
 	"github.com/colinsurprenant/parley/internal/doctor"
 	"github.com/colinsurprenant/parley/internal/opencode"
@@ -30,9 +31,12 @@ const codexNetworkNotice = "network access is ON for Codex in this working direc
 	"so that parley send can reach the loopback IRC server from inside the sandbox. It applies to every Codex session in the working directory, not only this one."
 
 // cmdLineAdd puts one session on an existing line: its launch file in its
-// working directory (an OpenCode session has none), for a Codex or an OpenCode session its
+// working directory (an OpenCode or an Antigravity session has none), for a Codex or an OpenCode session its
 // reply directory and its thread or session, started on the line's primer and
-// recorded for `parley codex --thread auto` or `parley opencode --session auto`.
+// recorded for `parley codex --thread auto` or `parley opencode --session auto`. An
+// Antigravity session gets a reply directory only: its human starts it, on a
+// primer that has it start its own pump, since that takes an approval nobody
+// could give in a run of parley's.
 // It prints what is left for that session. Everything it made is taken down again
 // if a step fails or the run is interrupted; the Codex thread or OpenCode
 // session itself is deleted by the rollback, and by nothing else.
@@ -43,9 +47,9 @@ func cmdLineAdd(args []string) error {
 		fs.PrintDefaults()
 	}
 	nick := fs.String("nick", "", "required: the session's nick; it must differ from the chair's and from every other session's, without regard to ASCII case")
-	harness := fs.String("harness", "", "required: claude, codex or opencode (OpenCode 2)")
-	model := fs.String("model", "", "the model, at most 128 bytes of letters, digits and . _ - : / @ [ ] +; passed to codex exec -m for a Codex session, to opencode run -m (provider/model, or provider/model#variant) for an OpenCode one, and printed as --model on a Claude one's launch line")
-	workdir := fs.String("workdir", "", "the absolute path of the session's own working directory, an existing directory (default: the current directory, when it is the top directory of a git repository's working tree, a linked worktree's included); a Claude session gets .mcp.json there, a Codex session .codex/config.toml, unless this line already wrote that file for another session of the working directory; an OpenCode session gets no file there")
+	harness := fs.String("harness", "", "required: claude, codex, opencode (OpenCode 2) or antigravity (the Antigravity CLI, agy)")
+	model := fs.String("model", "", "the model, at most 128 bytes of letters, digits and . _ - : / @ [ ] +; passed to codex exec -m for a Codex session, to opencode run -m (provider/model, or provider/model#variant) for an OpenCode one, and printed as --model on a Claude or an Antigravity one's launch line")
+	workdir := fs.String("workdir", "", "the absolute path of the session's own working directory, an existing directory (default: the current directory, when it is the top directory of a git repository's working tree, a linked worktree's included); a Claude session gets .mcp.json there, a Codex session .codex/config.toml, unless this line already wrote that file for another session of the working directory; an OpenCode or an Antigravity session gets no file there")
 	stateDir := fs.String("state-dir", "", "the state directory the line was set up under (default $XDG_STATE_HOME/parley)")
 	pos, err := parseInterleaved(fs, args)
 	if err != nil {
@@ -56,7 +60,7 @@ func cmdLineAdd(args []string) error {
 	}
 	switch {
 	case len(pos) == 0:
-		return cfgErrf("the line id is required: parley line add <id> --nick <nick> --harness claude|codex|opencode [--workdir <absolute dir>]")
+		return cfgErrf("the line id is required: parley line add <id> --nick <nick> --harness claude|codex|opencode|antigravity [--workdir <absolute dir>]")
 	case len(pos) > 1:
 		return cfgErrf("unexpected argument %q", pos[1])
 	}
@@ -183,12 +187,12 @@ func planLineAdd(ctx context.Context, in lineAddInput) (*linePlan, error) {
 	p.nick = in.nick
 
 	if !in.harnessGiven {
-		return nil, cfgErrf("--harness is required: claude, codex or opencode")
+		return nil, cfgErrf("--harness is required: claude, codex, opencode or antigravity")
 	}
 	switch in.harness {
-	case harnessClaude, harnessCodex, harnessOpenCode:
+	case harnessClaude, harnessCodex, harnessOpenCode, harnessAntigravity:
 	default:
-		return nil, cfgErrf("--harness %q: the harnesses are claude, codex and opencode", in.harness)
+		return nil, cfgErrf("--harness %q: the harnesses are claude, codex, opencode and antigravity", in.harness)
 	}
 	p.harness = in.harness
 
@@ -197,8 +201,8 @@ func planLineAdd(ctx context.Context, in lineAddInput) (*linePlan, error) {
 			return nil, cfgErrf("--model is empty: name a model, or leave the flag out")
 		}
 		// opencode run -m takes provider/model with an optional #variant; anything
-		// else would make the session and then fail its turn. Claude and Codex models
-		// never carry a '#'.
+		// else would make the session and then fail its turn. The models
+		// of the other harnesses never carry a '#'.
 		check := checkModel
 		if in.harness == harnessOpenCode {
 			check = checkOpenCodeModel
@@ -290,7 +294,7 @@ func planLineAdd(ctx context.Context, in lineAddInput) (*linePlan, error) {
 		return nil, err
 	}
 	// The state directory holds every nick's IRC password, and the reply directory
-	// is a Codex or an OpenCode session's scratch: neither belongs in a working
+	// is the scratch of a session of any harness but Claude: neither belongs in a working
 	// directory, where git status shows them and a careless add commits them.
 	if within(p.workdir, p.base) {
 		return nil, cfgErrf("the state directory %s is inside the working directory %s: it holds the IRC passwords, so name a --state-dir outside it", p.base, p.workdir)
@@ -320,8 +324,8 @@ func checkPrintedPaths(claude bool, base, self string) error {
 }
 
 // bind reads the line's record, under the id's lock, and checks the session
-// against it: the nick, the launch file in the working directory (an OpenCode session has
-// none), the Claude launch and the Codex or OpenCode binary. It sets what the
+// against it: the nick, the launch file in the working directory (an OpenCode or an
+// Antigravity session has none), the Claude launch and the Codex or OpenCode binary. It sets what the
 // machine check and the run need.
 func (p *linePlan) bind() error {
 	rec, raw, err := readLineRecord(p.base, p.id)
@@ -369,6 +373,12 @@ func (p *linePlan) bind() error {
 		}
 		// No launch file: nothing is looked for in the working directory, and nothing will
 		// be written there.
+		return nil
+	}
+
+	if p.harness == harnessAntigravity {
+		// No launch file, no record of a conversation, and no session started: agy is
+		// run by checkMachine alone, for its version and its help.
 		return nil
 	}
 
@@ -529,6 +539,7 @@ func (p *linePlan) checkMachine(ctx context.Context, w io.Writer) error {
 		Codex:       p.harness == harnessCodex,
 		Claude:      p.harness == harnessClaude,
 		OpenCode:    p.harness == harnessOpenCode,
+		Antigravity: p.harness == harnessAntigravity,
 		CodexBin:    p.codexBin,
 		OpenCodeBin: p.openCodeBin,
 		Server:      p.rec.Server,
@@ -615,6 +626,10 @@ func (r *lineAddRun) setUp(ctx context.Context) error {
 		}
 	case harnessOpenCode:
 		if err := r.startOpenCode(ctx); err != nil {
+			return err
+		}
+	case harnessAntigravity:
+		if err := r.makeReplyDir(); err != nil {
 			return err
 		}
 	}
@@ -795,7 +810,8 @@ func (r *lineAddRun) makeReplyDir() error {
 	// reply: 0700 under $TMPDIR, because Codex's workspace-write sandbox can write
 	// $TMPDIR and, of the state base, nothing. For an OpenCode session it is a
 	// place under $TMPDIR of the session's own, which OpenCode asks about before
-	// the first write (external_directory) and the human answers in the TUI.
+	// the first write (external_directory) and the human answers in the TUI. An
+	// Antigravity session wrote it with no question in Auto mode, on agy 1.6.5.
 	dir, err := os.MkdirTemp("", lineReplyPrefix(p.id))
 	if err != nil {
 		return fmt.Errorf("create the reply directory: %w", err)
@@ -890,7 +906,7 @@ func (r *lineAddRun) startOpenCode(ctx context.Context) error {
 	return nil
 }
 
-// lineReplyMarkerContent is what a Codex or OpenCode session's reply directory
+// lineReplyMarkerContent is what a session's reply directory
 // holds in its marker: the line's id, then the session's nick, each ending in a
 // newline.
 func lineReplyMarkerContent(id, nick string) string { return id + "\n" + nick + "\n" }
@@ -928,8 +944,7 @@ func (r *lineAddRun) record() error {
 			}
 		}
 	}
-	// An OpenCode session has no launch file, and a record that says so with an
-	// empty list.
+	// A session with no launch file has a record that says so with an empty list.
 	files := []lineFile{}
 	if hasLaunchFile(p.harness) {
 		files = []lineFile{r.file}
@@ -1002,6 +1017,11 @@ func (p *linePlan) runbook(r *lineAddRun) string {
 		return b.String()
 	}
 
+	if p.harness == harnessAntigravity {
+		b.WriteString(p.antigravityRunbook(r))
+		return b.String()
+	}
+
 	fmt.Fprintf(&b, "Codex thread %s.\n\n", r.thread)
 	fmt.Fprintf(&b, "Network: %s\n", codexNetworkNotice)
 	codexBin := ""
@@ -1067,6 +1087,48 @@ func (p *linePlan) openCodeRunbook(r *lineAddRun) string {
 	}
 	b.WriteString(indent(answer, "        ") + "\n")
 	return b.String()
+}
+
+// antigravityRunbook is the part of the runbook that is an Antigravity session's.
+// There is one terminal: the session starts its pump itself, because agy tells
+// only the commands its agent runs where the session's server is. Its primer is
+// made by the launch line and kept in no file, so none can go out of date.
+func (p *linePlan) antigravityRunbook(r *lineAddRun) string {
+	var b strings.Builder
+	cmd := func(line string) { fmt.Fprintf(&b, "    %s\n", line) }
+
+	model := ""
+	if p.model != "" {
+		model = " --model " + q(p.model)
+	}
+	made := antigravityPrimer(p.self, p.rec, p.nick, p.base, r.replyFile)
+	b.WriteString("\nWhat is left is yours, in this order:\n")
+	b.WriteString("\n1. Launch the session from its working directory. The primer is its first message, and has it start its own pump.\n\n")
+	cmd("cd " + q(p.workdir))
+	cmd(fmt.Sprintf("%s%s --prompt-interactive \"$(%s)\"", antigravity.DefaultBin, model, made))
+	b.WriteString("\n2. Approve two commands when it asks: parley antigravity, its pump, at once, and parley send, at its first post. Both have to\n   run outside agy's terminal sandbox, which refuses connections to this machine. Yes, and always allow in this conversation,\n   spares you the question at each later post.\n")
+	b.WriteString("\n3. Check that the session has loaded the parley-line skill, and that /tasks shows the pump running. If its answer to the\n   primer does not show it read the skill, type /parley-line.\n\n")
+	b.WriteString("Notes:\n")
+	b.WriteString("  The pump ends when agy does. After agy --conversation <id>, ask the session to start its parley pump again, as a background\n  command outside the terminal sandbox:\n\n")
+	cmd(antigravityPump(p.self, p.rec, p.nick, p.base))
+	b.WriteString("\n  A conversation that is already under way joins the line when you paste its primer into it; this prints it:\n\n")
+	cmd(made)
+	b.WriteString("\n  Deliveries are held while no agy window has the conversation open (after /clear or /detach, until /resume), and after you\n  interrupt the session, until you send it something.\n")
+	fmt.Fprintf(&b, "  Parley was %s.\n", doctor.AntigravityVerifiedNote)
+	return b.String()
+}
+
+// antigravityPrimer is the command that prints an Antigravity session's primer.
+func antigravityPrimer(self string, rec lineRecord, nick, base, replyFile string) string {
+	return fmt.Sprintf("%s primer --front antigravity --stream %s --nick %s --skill line --chair %s --cap %d --window %s --state-dir %s --reply-file %s",
+		q(self), q(rec.Stream), nick, rec.Chair, rec.Cap, rec.Window, q(base), q(replyFile))
+}
+
+// antigravityPump is codexPump's counterpart for an Antigravity session, the one
+// its primer has it run.
+func antigravityPump(self string, rec lineRecord, nick, base string) string {
+	return fmt.Sprintf("%s antigravity --stream %s --nick %s --state-dir %s --skill line --chair %s --cap %d --window %s",
+		q(self), q(rec.Stream), nick, q(base), rec.Chair, rec.Cap, rec.Window)
 }
 
 // claudeLaunch is the line that starts a Claude session, in its working

@@ -576,7 +576,8 @@ type Delivery struct {
 	Gap       bool
 	GapCursor Cursor
 
-	// ids are the transport IDs carried by this delivery, in order. They become
+	// ids are the transport IDs this delivery will have remembered, in order: those
+	// of its messages, less any from before a gap (see forget). They become
 	// de-duplication state only when the caller calls Deliverer.Commit, so a
 	// delivery that never reaches its destination is delivered again. pending
 	// mirrors them as a set, which is how a repeat inside one delivery is
@@ -603,7 +604,13 @@ type Delivery struct {
 }
 
 // IDs returns the transport IDs carried by this delivery, in order.
-func (d *Delivery) IDs() []string { return d.ids }
+func (d *Delivery) IDs() []string {
+	ids := make([]string, len(d.Messages))
+	for i, m := range d.Messages {
+		ids[i] = m.ID
+	}
+	return ids
+}
 
 // Empty reports whether there is nothing for the participant to see.
 func (d *Delivery) Empty() bool { return !d.Gap && len(d.Messages) == 0 }
@@ -619,7 +626,8 @@ func (d *Deliverer) Read(ctx context.Context, cursor Cursor) (*Delivery, error) 
 // messages, duplicates and messages held at a table do not end the wait: if
 // everything read was filtered out or held, Wait keeps waiting for the rest of
 // the timeout. It returns no later than
-// timeout+debounce after it was called, however busy the stream is. The
+// timeout+debounce after it was called, however busy the stream is, except that a
+// timeout of zero is a poll, which takes as long as its reads do. The
 // returned Delivery is never nil, even on error, so a partial batch collected
 // before a failure is not lost.
 //
@@ -628,14 +636,29 @@ func (d *Deliverer) Read(ctx context.Context, cursor Cursor) (*Delivery, error) 
 // records nothing, so its messages are delivered again by the next read from
 // the cursor the abandoned delivery started at.
 func (d *Deliverer) Wait(ctx context.Context, cursor Cursor, timeout, debounce time.Duration) (*Delivery, error) {
+	hard := time.Now().Add(timeout + debounce)
 	return d.collect(ctx, cursor, func(c Cursor, remaining time.Duration) ([]Message, Cursor, error) {
-		// With the timeout spent — the fetch after a gap reported at the end of
-		// the allowed wait — a fresh quiet window would push the return past the
-		// bound this method promises, so take what is queued and return.
-		if remaining <= 0 {
+		if remaining > 0 {
+			return d.stream.Wait(ctx, c, remaining, debounce)
+		}
+		if timeout <= 0 {
 			return d.stream.Read(ctx, c)
 		}
-		return d.stream.Wait(ctx, c, remaining, debounce)
+		// With the timeout spent — the fetch after a gap reported at the end of
+		// the allowed wait — a fresh quiet window would push the return past the
+		// bound this method promises, so take what is queued and return. The
+		// read is held to that bound too: a stream can take its time over one, and
+		// what it did not bring back is there for the next Wait.
+		readCtx, cancel := context.WithDeadline(ctx, hard)
+		defer cancel()
+		msgs, next, err := d.stream.Read(readCtx, c)
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			err = nil
+			if next == "" {
+				next = c
+			}
+		}
+		return msgs, next, err
 	}, timeout)
 }
 
@@ -677,6 +700,7 @@ func (d *Deliverer) begin(cursor Cursor) *Delivery {
 // over or the deadline passes, and returns the error that ended it, if any.
 func (d *Deliverer) gather(ctx context.Context, out *Delivery, fetch fetchFunc, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	var restart Cursor // where the last gap said to start again
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -696,19 +720,28 @@ func (d *Deliverer) gather(ctx context.Context, out *Delivery, fetch fetchFunc, 
 		if err != nil {
 			var gap *HistoryGapError
 			// One gap per delivery: restart from retained history and announce
-			// it at the head. A second gap in the same call would mean the
-			// adapter rejects its own restart cursor, so surface it instead of
-			// spinning.
-			if errors.As(err, &gap) && !out.Gap {
+			// it at the head. History can be lost again before there is anything
+			// to hand over, as when a server restarts twice inside one wait, and
+			// that is the same gap to the participant, who missed everything
+			// after the first cursor. A gap at the very cursor the last one gave
+			// means the adapter rejects its own restart cursor, so surface it
+			// instead of spinning.
+			if errors.As(err, &gap) && (!out.Gap || gap.Cursor != restart) {
 				// Transport IDs may restart across a gap — the file adapter's
 				// byte offsets do, once the file it counts into is truncated —
 				// so an ID seen before the gap says nothing about a message read
 				// after it. Keeping the old IDs would silently drop the first
 				// messages of the new history.
 				d.forget(out)
-				out.Gap = true
-				out.GapCursor = gap.Cursor
-				out.Cursor = gap.Restart
+				if !out.Gap {
+					out.Gap, out.GapCursor = true, gap.Cursor
+				}
+				restart, out.Cursor = gap.Restart, gap.Restart
+				// What was collected before the gap is not kept waiting for what
+				// may come after it.
+				if len(out.Messages) > 0 {
+					return nil
+				}
 				continue
 			}
 			return err
@@ -980,7 +1013,8 @@ func (d *Deliverer) forget(del *Delivery) {
 // zero, and what is drawn there is a forged header from bytes that were
 // indented all along. A caller that re-wrapped, re-indented or stripped this
 // text would be undoing the one thing that tells the two apart, which is why
-// every front passes it through unchanged.
+// every front passes it through unchanged, but for the Antigravity front, which
+// also defuses the tags its harness wraps a message in.
 func (d *Delivery) Render() string {
 	var b strings.Builder
 	if d.Gap {

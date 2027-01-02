@@ -1,0 +1,13 @@
+Usage: agentapi send-message [--title=<title>] [--as-user [--model=<flash_lite|flash|pro|model_id>]] <recipient_id> <content>
+
+Send messages to another conversation or yourself, as an agent message or (with --as-user, only available to sidecars) as the user.
+
+Examples:
+  # Send to another conversation with a custom title
+  agentapi send-message --title="Task completion notification" "<other-conversation-id>" "Task completed successfully"
+  
+  # Send to yourself (useful for async notifications)
+  agentapi send-message "<your-conversation-id>" "Reminder: check build status"
+  
+  # Continue a conversation as the user, on a specific model
+  agentapi send-message --as-user --model=pro "<conversation-id>" "Summarize what changed since yesterday"

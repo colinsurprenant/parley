@@ -780,8 +780,8 @@ func (p *lineSetPlan) report(recordPath string) string {
 // relaunch writes, for each session in need (indexes in the record), what is left for
 // its human, because a front reads its numbers once, when it starts: a Claude Code
 // session whose file is gone (gone) is taken off the line and added again, any other is
-// restarted, and a Codex or an OpenCode session has its pump started again with the
-// new numbers. same is whether the run left the record's numbers as they were.
+// restarted, and a session with a pump has it started again with the new numbers,
+// which an Antigravity session does itself. same is whether the run left the record's numbers as they were.
 func (p *lineSetPlan) relaunch(b *strings.Builder, need []int, gone map[int]*lineSetFile, same bool) {
 	old, next := p.old, p.next
 	for _, i := range need {
@@ -808,6 +808,9 @@ func (p *lineSetPlan) relaunch(b *strings.Builder, need []int, gone map[int]*lin
 		case harnessOpenCode:
 			fmt.Fprintf(b, "\n%s (OpenCode): stop its pump, which holds the old numbers, and start this one in its place; the OpenCode session itself keeps running:\n\n", s.Nick)
 			fmt.Fprintf(b, "    %s\n", openCodePump(p.self, next, s.Nick, p.base))
+		case harnessAntigravity:
+			fmt.Fprintf(b, "\n%s (Antigravity): ask the session to stop its pump, which holds the old numbers, and to start this one in its place, as a background command outside the terminal sandbox:\n\n", s.Nick)
+			fmt.Fprintf(b, "    %s\n", antigravityPump(p.self, next, s.Nick, p.base))
 		}
 	}
 }

@@ -24,8 +24,9 @@ func TestVersionLineIsModuleVersionShortRevisionAndGoVersion(t *testing.T) {
 	}{
 		{"a tagged module, clean", buildInfo("v1.2.3", "go1.25.0", debug.BuildSetting{Key: "vcs.revision", Value: full}, debug.BuildSetting{Key: "vcs.modified", Value: "false"}),
 			"parley v1.2.3 rev 7eaca55 go1.25.0"},
-		{"a checkout build, dirty", buildInfo("(devel)", "go1.25.1", debug.BuildSetting{Key: "vcs.revision", Value: full}, debug.BuildSetting{Key: "vcs.modified", Value: "true"}),
-			"parley (devel) rev 7eaca55-modified go1.25.1"},
+		{"an untagged checkout build, dirty", buildInfo("v1.2.4-0.20270101162750-7eaca55c0ffe+dirty", "go1.25.1", debug.BuildSetting{Key: "vcs.revision", Value: full}, debug.BuildSetting{Key: "vcs.modified", Value: "true"}),
+			"parley v1.2.4-0.20270101162750-7eaca55c0ffe+dirty rev 7eaca55-modified go1.25.1"},
+		{"a module version installed with go install", buildInfo("v1.2.3", "go1.25.0"), "parley v1.2.3 rev unknown go1.25.0"},
 		{"no module version", buildInfo("", "go1.25.0", debug.BuildSetting{Key: "vcs.revision", Value: full}),
 			"parley (devel) rev 7eaca55 go1.25.0"},
 		{"no revision stamped", buildInfo("(devel)", "go1.25.0", debug.BuildSetting{Key: "vcs", Value: "git"}),

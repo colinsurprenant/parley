@@ -120,9 +120,10 @@ const (
 	defaultMaxLines = 100
 )
 
-// registerTimeout bounds registration when the caller's context carries no
-// deadline of its own. A server that has accepted the connection but not
-// finished the handshake is not one to wait on for ever. Running out of this
+// registerTimeout bounds registration, unless the caller's context has an
+// earlier deadline of its own. A server that has accepted the connection but not
+// finished the handshake is not one to wait on for ever, nor for the hour a
+// front's Wait may have left. Running out of this
 // one is the i/o timeout it is; only a deadline the caller set is reported as
 // the context's (see deadlineErr).
 const registerTimeout = 30 * time.Second
@@ -221,7 +222,7 @@ func dial(ctx context.Context, addr, nick, channel string, creds Credentials) (*
 	var d net.Dialer
 	nc, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("irc: dial %s: %w", addr, err)
+		return nil, &lostError{fmt.Errorf("irc: dial %s: %w", addr, err)}
 	}
 	// The spec was checked when it was parsed; this checks what the name
 	// actually resolved to, before a password is put on the socket. A
@@ -273,9 +274,9 @@ func loopbackAddr(a net.Addr) error {
 // directly: the dispatcher's routing is built on caps that are not negotiated
 // yet, and everything here is a reply to something this function just sent.
 func (c *conn) register(ctx context.Context) error {
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(registerTimeout)
+	deadline := time.Now().Add(registerTimeout)
+	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+		deadline = d
 	}
 	if err := c.nc.SetDeadline(deadline); err != nil {
 		return fmt.Errorf("irc: %w", err)
@@ -856,6 +857,13 @@ func watchCancel(ctx context.Context, expire func()) func() {
 	}
 }
 
+// unsentError marks a request that failed before any of it was written, which is
+// what lets Send say that a message was not posted.
+type unsentError struct{ err error }
+
+func (e *unsentError) Error() string { return e.err.Error() }
+func (e *unsentError) Unwrap() error { return e.err }
+
 // deadlineErr reports the context's own error when it is what ended an I/O
 // call, and nil when it is not. The sockets are armed at the caller's deadline
 // so that a late call is refused before any byte moves, but the socket's timer
@@ -876,7 +884,9 @@ func deadlineErr(ctx context.Context, err error) error {
 }
 
 // readLine reads one line, bounded: a line over the protocol's budget is not a
-// line this adapter can resynchronise after, so it ends the connection.
+// line this adapter can resynchronise after, so it ends the connection. Only the
+// socket's own failure is a lost connection: a line that is too long or does not
+// parse would be there again on the next one.
 func (c *conn) readLine() (line, error) {
 	var (
 		buf     []byte
@@ -902,7 +912,7 @@ func (c *conn) readLine() (line, error) {
 				buf = append(buf, frag...)
 			}
 		default:
-			return line{}, err
+			return line{}, &lostError{err}
 		}
 	}
 }
@@ -932,7 +942,7 @@ func (c *conn) dispatch(l line) {
 		_ = c.writeLines(context.Background(), line{command: "PONG", params: l.params, colon: true})
 		return
 	case "ERROR":
-		c.fail(fmt.Errorf("irc: server closed the connection: %s", l.trailing()))
+		c.fail(&lostError{fmt.Errorf("irc: server closed the connection: %s", l.trailing())})
 		return
 	}
 
@@ -1058,8 +1068,15 @@ func (c *conn) wake() {
 // before reading, or an arrival between the read and the wait is lost.
 func (c *conn) arrivals() <-chan struct{} {
 	c.amu.Lock()
-	defer c.amu.Unlock()
-	return c.arrival
+	ch := c.arrival
+	c.amu.Unlock()
+	// A connection that has ended has had its last wake-up, so a waiter that
+	// comes after it is released now rather than left listening to nothing. Asked
+	// after the channel is taken: an end that comes later still closes that one.
+	if c.isDead() {
+		return c.done
+	}
+	return ch
 }
 
 // request sends the lines build returns, labeled, and waits for the reply that
@@ -1067,7 +1084,7 @@ func (c *conn) arrivals() <-chan struct{} {
 // connection dying ends the wait too.
 func (c *conn) request(ctx context.Context, build func(label string) []line) ([]line, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, &unsentError{err}
 	}
 	label := strconv.FormatUint(c.labels.Add(1), 36)
 	w := &waiter{done: make(chan struct{})}
@@ -1075,7 +1092,7 @@ func (c *conn) request(ctx context.Context, build func(label string) []line) ([]
 	if c.err != nil {
 		err := c.err
 		c.mu.Unlock()
-		return nil, err
+		return nil, &unsentError{err}
 	}
 	c.waiters[label] = w
 	c.mu.Unlock()
@@ -1111,7 +1128,11 @@ func (c *conn) await(ctx context.Context, w *waiter, label string) ([]line, erro
 		}
 		return nil, c.connErr()
 	case <-t.C:
-		return nil, fmt.Errorf("irc: the server at %s took the request but did not answer label %s within %s", c.addr, label, replyTimeout)
+		// Given up as well as reported: the socket still looks alive, and whoever
+		// used it next would wait as long for nothing.
+		err := &lostError{fmt.Errorf("irc: the server at %s took the request but did not answer label %s within %s", c.addr, label, replyTimeout)}
+		c.fail(err)
+		return nil, err
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -1144,10 +1165,11 @@ func (c *conn) drop(label string) {
 // writeLines writes whole lines, serialized against every other writer. The
 // deadline is the caller's when it has one and writeTimeout otherwise: a write
 // that cannot finish inside what the caller asked for is not one to keep the
-// socket for, and a caller with no deadline of its own still gets a ceiling.
+// socket for, and a caller with no deadline of its own still gets a ceiling. An
+// error that matches unsentError says that not one byte went out.
 func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 	if err := ctx.Err(); err != nil {
-		return err
+		return &unsentError{err}
 	}
 	var b strings.Builder
 	for _, l := range lines {
@@ -1158,14 +1180,16 @@ func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 	case c.wsem <- struct{}{}:
 		defer func() { <-c.wsem }()
 	case <-ctx.Done():
-		return ctx.Err()
+		return &unsentError{ctx.Err()}
 	}
 	deadline := time.Now().Add(writeTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
 	if err := c.nc.SetWriteDeadline(deadline); err != nil {
-		return fmt.Errorf("irc: %w", err)
+		// Only a closed socket refuses one: the connection ended since the caller
+		// last looked.
+		return &unsentError{&lostError{fmt.Errorf("irc: %w", err)}}
 	}
 	// A context with no deadline still has to be able to interrupt a write that
 	// is going nowhere. The watch is joined by this defer, which runs before
@@ -1173,36 +1197,43 @@ func (c *conn) writeLines(ctx context.Context, lines ...line) error {
 	// finished would otherwise set its deadline under whoever writes next.
 	stopWatch := watchCancel(ctx, func() { c.nc.SetWriteDeadline(time.Now()) })
 	defer stopWatch()
-	if _, err := c.nc.Write([]byte(b.String())); err != nil {
+	if n, err := c.nc.Write([]byte(b.String())); err != nil {
 		// Half a line may have gone out, so the connection is finished either
 		// way; what the caller is told about is its own context when that is
 		// what ended the write, since a wait reaching its deadline is a quiet
 		// timeout and not a failure. That includes a socket deadline armed at
 		// the caller's, which can fire before the context has recorded it.
-		c.fail(err)
+		c.fail(&lostError{err})
 		if cerr := deadlineErr(ctx, err); cerr != nil {
-			return fmt.Errorf("irc: write to %s: %w", c.addr, cerr)
+			err = fmt.Errorf("irc: write to %s: %w", c.addr, cerr)
+		} else {
+			err = &lostError{fmt.Errorf("irc: write: %w", err)}
 		}
-		return fmt.Errorf("irc: write: %w", err)
+		if n == 0 {
+			err = &unsentError{err}
+		}
+		return err
 	}
 	return nil
 }
 
 // fail records why the connection ended and releases everything waiting on it.
-// The first cause wins: the ones after it are what the first caused.
+// The first cause wins: the ones after it are what the first caused. The
+// connection is dead before anyone hears of it, so whoever is released by this can
+// ask isDead what it was released by.
 func (c *conn) fail(err error) {
 	c.mu.Lock()
 	if c.err == nil {
 		c.err = fmt.Errorf("irc: connection to the server ended: %w", err)
 	}
-	for label := range c.waiters {
-		c.finish(label, c.err)
-	}
-	c.mu.Unlock()
 	c.closed.Do(func() {
 		close(c.done)
 		c.nc.Close()
 	})
+	for label := range c.waiters {
+		c.finish(label, c.err)
+	}
+	c.mu.Unlock()
 	// Anything blocked on an arrival is blocked on a connection that is gone.
 	c.wake()
 }

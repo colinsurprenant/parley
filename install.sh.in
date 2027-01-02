@@ -251,8 +251,12 @@ run_doctor() {
 		if [ -n "$found" ] && opencode_is_2; then
 			set -- "$@" --harness opencode
 		fi
+		find_command agy
+		if [ -n "$found" ]; then
+			set -- "$@" --harness antigravity
+		fi
 		if [ "$#" -eq 0 ]; then
-			say "no claude, codex or opencode 2 found on PATH, so parley doctor was not run; run it once you have one"
+			say "no claude, codex, opencode 2 or agy found on PATH, so parley doctor was not run; run it once you have one"
 			exit 0
 		fi
 		say "parley doctor $*"

@@ -21,10 +21,10 @@ import (
 // or session record (an OpenCode session's), its reply directory and, when no
 // other session of its working directory and harness still uses it, the launch
 // file the line wrote there and the exclude line it added for it; an OpenCode
-// session has no launch file. It deletes only what it can show is the line's: the
+// or an Antigravity session has no launch file. It deletes only what it can show is the line's: the
 // record it reads is parley's state, but a working directory is the user's, and a
 // file there is the line's only if its bytes still hash to the digest the record
-// holds. It never touches a Codex or an OpenCode session; it prints the command
+// holds. It never touches a harness's own session; for Codex and OpenCode it prints the command
 // that would, for the human to run if the history is not wanted.
 func cmdLineDrop(args []string) error {
 	fs := flag.NewFlagSet("parley line drop", flag.ContinueOnError)
@@ -210,14 +210,14 @@ const (
 	// fileLeft: the file is there and is not shown to be the line's, and --force
 	// said to finish without it.
 	fileLeft
-	// fileNone: the session has no launch file (an OpenCode session).
+	// fileNone: the session has no launch file (an OpenCode or an Antigravity session).
 	fileNone
 )
 
 type threadAction int
 
 const (
-	threadNone   threadAction = iota // a Claude session has no thread
+	threadNone   threadAction = iota // a Claude or an Antigravity session has no thread
 	threadRemove                     // the record holds the session's thread
 	threadGone                       // there is no record
 	threadLeft                       // the record is not shown to be the session's
@@ -346,9 +346,9 @@ func workdirMoved(workdir string) string {
 	case errors.Is(err, fs.ErrNotExist):
 		return ""
 	case err != nil:
-		return fmt.Sprintf("its working directory %s cannot be resolved (%v)", workdir, err)
+		return fmt.Sprintf("its working directory %s cannot be resolved (%s)", workdir, printable(err.Error()))
 	case now != filepath.Clean(workdir):
-		return fmt.Sprintf("its working directory %s now resolves to %s: a directory on the way, or the working directory, was replaced by a link or moved, so what is behind the recorded path is not shown to be the line's", workdir, now)
+		return fmt.Sprintf("its working directory %s now resolves to %s: a directory on the way, or the working directory, was replaced by a link or moved, so what is behind the recorded path is not shown to be the line's", workdir, printable(now))
 	}
 	return ""
 }

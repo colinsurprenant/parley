@@ -46,7 +46,9 @@ sessions, on OpenCode 2: install it with `brew install opencode` (Homebrew core)
 `npm i -g @opencode/cli`. The legacy 1.x (npm's `opencode-ai`, the installer at
 `opencode.ai/install`) has no API parley can speak to, and `parley doctor` fails
 it. Parley was last verified against OpenCode 2.1.0 on a live model; a newer 2.x is
-expected to work.
+expected to work. A line takes Antigravity CLI sessions too: `agy` reads
+`~/.agents/skills`, and the skill is `/parley-line` there. Parley was last verified
+against Antigravity CLI 1.6.6 on a live model, on macOS.
 
 ## Per line
 
@@ -132,7 +134,7 @@ expected to work.
 5. **Add each session.** One command each, with the session's own working directory:
 
    ```
-   parley line add <channel> --nick <nick> --harness claude|codex|opencode [--model <model>] \
+   parley line add <channel> --nick <nick> --harness claude|codex|opencode|antigravity [--model <model>] \
      [--workdir <workdir>] [--state-dir <base>]
    ```
 
@@ -151,8 +153,8 @@ expected to work.
    case; a model outside the charset `table new` takes, or for OpenCode one that
    is not `provider/model` or `provider/model#variant` (a `#` is allowed for
    OpenCode only, with one variant after it); a `<workdir>` that is empty, or not
-   an absolute, existing directory, or holds a `$`; a Codex or OpenCode session
-   with `$TMPDIR` inside the working directory; and a launch file that is in the
+   an absolute, existing directory, or holds a `$`; a session of any harness but
+   Claude Code with `$TMPDIR` inside the working directory; and a launch file that is in the
    working directory and is not this line's, below. A nick whose lock a running
    session or pump holds is refused with exit 1, and so is a machine that `parley
    doctor`'s static checks fail on, the `parley-line` skill not being linked under
@@ -160,8 +162,8 @@ expected to work.
    directory is resolved once, through any links in its path, and the resolved
    path is the one recorded and printed, so two spellings of one directory are one
    working directory. The launch file is the one thing `line add` writes in your
-   working directory (an OpenCode session has none, and nothing is written there
-   for it), and only where there is none: it never overwrites a file, writes
+   working directory (an OpenCode or an Antigravity session has none, and nothing is
+   written there for it), and only where there is none: it never overwrites a file, writes
    through a link, or shares a file it cannot prove is the one it wrote, which it
    proves with the digest it keeps in the record.
 
@@ -257,7 +259,7 @@ expected to work.
    reaches at once. Each approval prompt in this terminal stops the run until you
    answer it, because the pump delivers between Codex turns only. Codex keeps a
    working directory's git directory read-only in its sandbox, so `git add`, `git commit`,
-   `git merge` and `git reset` are refused there; the primer tells the session to
+   `git merge`, `git rebase` and `git reset` are refused there; the primer tells the session to
    ask for escalation for each, and each is an approval prompt here. Check that
    `/status` shows `workspace-write` and network on, then type `$parley-line`.
 
@@ -399,6 +401,48 @@ expected to work.
    the primer tells the session to use, so check that the session's answer to the
    primer, printed by `line add`, shows it did, and ask it to if not.
 
+   **An Antigravity session** takes one terminal, because it runs its own pump.
+   `agy` tells only the commands its agent runs where its local server is, so a
+   pump started from another terminal, or typed with `!`, exits 2 and says so.
+   `line add` makes the same kind of reply directory as for Codex, writes nothing
+   in `<workdir>`, and starts no session: starting the pump takes an approval that only
+   you can give. It prints one launch line, in which `parley primer` makes the
+   session's first message:
+
+   ```
+   cd <workdir>
+   agy --prompt-interactive "$(parley primer --front antigravity --skill line …)"
+   ```
+
+   The primer has the session load the `parley-line` skill and start
+   `parley antigravity` as a background command. **Approve two commands**: that one,
+   at once, and `parley send` at the session's first post. On a line both connect to this
+   machine, which `agy`'s terminal sandbox refuses, so both run outside it. "Yes, and
+   always allow in this conversation" spares you the question at every later post,
+   until `agy` ends: a resumed session can ask for both again. `/tasks` shows the pump.
+   If the session's answer to the primer does not show it read the skill, type
+   `/parley-line`.
+
+   **The pump ends when `agy` does.** After `agy --conversation <id>`, tell the session
+   to start its parley pump again. What was posted meanwhile is in the channel's
+   history, and arrives then. A conversation that is already under way joins the line
+   when you paste its primer into it; `line add` prints the command that prints it.
+
+   A delivery reaches the session as a message `agy` marks as not from you. It
+   arrives while the session works, at its next step, and the request you typed is
+   still answered. The pump holds deliveries, in the stream, in two cases. **When no
+   `agy` window has the conversation open**, after `/clear`, `/detach` or a switch to
+   another conversation, until you open it again with `/resume`: a message would
+   otherwise wake it where you cannot see it. **After you interrupt the session**, until
+   you send it something: a message would otherwise start what you stopped. The pump
+   looks just before it hands a message over, so one already on its way when you press
+   Esc or leave the conversation still goes in. What it looks at is in files of `agy`'s
+   whose format is not documented, and it refuses to start when it cannot read them. A
+   message whose rendering is over 32 KiB arrives as a stub that names it, and the full
+   text stays in the stream for you to read. A `/rewind` takes the messages that came
+   after that point out of the session's memory, and they are not delivered again: tell
+   the session what it still needs of them.
+
    **In the Claude Code and Codex cases**, when the working directory is the top
    directory of a git repository, the command appends `/.mcp.json` or
    `/.codex/config.toml` to the file `git rev-parse --git-path info/exclude`
@@ -441,9 +485,9 @@ expected to work.
 ## By hand
 
 The verbs cover a working directory with no launch file of its own. For one that has an
-`.mcp.json` of its own, or a Codex or OpenCode session you want to start yourself,
-you write what `line add` would have, and the pump takes the thread or session id
-in place of `auto`, since no record of it is made. Nothing in `<base>/lines/` knows about a
+`.mcp.json` of its own, or a session of another harness you want to start yourself,
+you write what `line add` would have. A Codex or an OpenCode pump takes the thread or
+session id in place of `auto`, since no record of it is made. Nothing in `<base>/lines/` knows about a
 session you set up this way, so `line set`, `line drop` and `line end` leave it alone:
 you change its cap and window in its launch yourself, and take it down by hand too
 ("Taking it down", below).
@@ -496,6 +540,15 @@ you change its cap and window in its launch yourself, and take it down by hand t
   `opencode session list` shows the session's id. The pump takes it with
   `--session <session>` in place of `--session auto`, with the rest of step 5's
   pump line.
+
+- **An Antigravity session.** Make the reply directory as for Codex and launch `agy`
+  as in step 5, or paste into a running session what this prints:
+
+  ```
+  dir=$(mktemp -d); echo "$dir"
+  parley primer --front antigravity --skill line --stream 'irc://127.0.0.1:6667/#<channel>' --nick <nick> \
+    --state-dir <base> --chair <chair> --cap <cap> --window <window> --reply-file "$dir/<nick>.reply"
+  ```
 
 ## In the room
 
@@ -561,6 +614,8 @@ before it has read the others', run a table instead: a line has no seal.
   for: `opencode service stop` removes `service.json`, and the service comes back
   with a new pid, address and password while the sessions persist; the pump holds
   the deliveries, finds it again from its file and delivers once it answers.
+- **An Antigravity session hears the line while it works**, at its next step, and
+  hears nothing while no window has it open or after you interrupt it (step 5).
 - **A pump for a nick with no cursor starts from the channel's backlog.** The first
   delivery of a nick that has not been on the channel before is what the channel
   already held, in one delivery, and not only what is posted after the pump starts.
@@ -625,10 +680,10 @@ read the channel again and find it gone. Ask before anything is sent again.
 
 ### Getting the lines going again
 
-Parley does not reconnect by itself yet: after a stop, most sessions' connections
-to the channel have to be brought back by hand, though a pump that was busy
-handing over a delivery can reconnect on its own. The sessions keep their
-conversations meanwhile, so nothing has to start over. Once the server is back:
+The sessions reconnect by themselves. Each one's parley process (the channel
+server of a Claude Code session, the pump of any other) keeps trying the address
+it had, waiting at most 5 seconds between tries, for as long as the server is away,
+and carries on once it is back. Once the server has stopped:
 
 1. **Start the server again** the way you started it the first time, in a
    terminal that stays open: `parley server`, with the same `--listen`,
@@ -638,70 +693,71 @@ conversations meanwhile, so nothing has to start over. Once the server is back:
    first.
 2. **Rejoin `#<channel>`** from your client as `<chair>`, if it did not do so
    itself. Your nick is still registered.
-3. **Each Claude Code session.** Run `/mcp` in it. If `parley` shows as failed,
-   pick **Reconnect**. If that does not bring deliveries back (step 5 tells you),
-   relaunch the session from its working directory with its launch line from "Per
-   line" (`PARLEY_NICK=<nick> claude --dangerously-load-development-channels
-   server:parley`, with `--model` if you gave one) plus `--resume`, picking its
-   conversation, or `--resume <session-id>`, then type `/parley-line`. Relaunch it
-   between tasks, since exiting stops whatever it has running, its subagents
-   included.
-4. **Each Codex or OpenCode session.** Look at its pump's terminal. A pump that
-   exited printed an error and is back at the prompt: run its pump line again
-   (the `parley codex` or `parley opencode` command from "Per line"; the shell's
-   history has it). A pump still running has either reconnected or is waiting on
-   its session, so leave it; step 5 tells you which.
-5. **Post in the channel,** for example: `all: the server restarted; reply once you
+3. **Post in the channel,** for example: `all: the server restarted; reply once you
    have this, and say what you were waiting on`. A session answers at its next
-   step boundary, so give a busy one time. If one has not answered once it is idle,
-   look at it before relaunching anything: a Codex or OpenCode session may be
-   waiting on you, for an approval or a question in its TUI, and an OpenCode
-   session you interrupted holds its deliveries until you send it something. One
-   that is idle with nothing waiting on you is still disconnected: go back to step
-   3 or 4 for it.
-6. **Do not resend blindly.** A post that was on its way when the server stopped
+   step boundary, so give a busy one time. Its delivery may open with a line that
+   says history was missed, which is right: the history went with the server.
+4. **Do not resend blindly.** A post that was on its way when the server stopped
    may already have been read and acted on. Ask the sessions what they missed, and
    let them say, before anything is sent again.
 
-These steps are for a line. A table or a build on the same server reconnects its
-sessions the same way, with the launch lines its `new` verb printed and its own
-skill in step 3 (`/parley-table` or `/parley-build`), but what comes after
-follows its own protocol, not steps 5 and 6. A build treats the gap as the end of
-the run: its peers post `END` and hand off, and the work resumes in a new run
-with a new message one (`skills/parley-build/SKILL.md`, rule 7). A table seat
+If a session has not answered once it is idle, look at it before relaunching
+anything: a Codex, OpenCode or Antigravity session may be waiting on you, for an
+approval or a question in its TUI, and an OpenCode or an Antigravity session you
+interrupted holds its deliveries until you send it something. One that is idle with
+nothing waiting on you has lost its parley process. That happens to a process that
+was started while the server was down, to one the server refused, and to one
+started by parley v0.7.0 or earlier, which did not reconnect. Bring it back by hand:
+
+- **A Claude Code session.** Relaunch it from its working directory with its launch
+  line from "Per line" (`PARLEY_NICK=<nick> claude
+  --dangerously-load-development-channels server:parley`, with `--model` if you gave
+  one) plus `--resume`, picking its conversation, or `--resume <session-id>`, then
+  type `/parley-line`. Relaunch it between tasks, since exiting stops whatever it has
+  running, its subagents included.
+- **A Codex or OpenCode session.** Look at its pump's terminal. A pump that exited
+  printed an error and is back at the prompt: run its pump line again (the `parley
+  codex` or `parley opencode` command from "Per line"; the shell's history has it).
+- **An Antigravity session** is told when its pump exits and starts it once more by
+  itself; if that was too early, tell it to start its pump again.
+
+These steps are for a line. The sessions of a table or a build on the same server
+reconnect the same way, and are brought back by hand with the launch lines their
+`new` verb printed and their own skill (`/parley-table` or `/parley-build`), but
+what comes after follows its own protocol, not steps 3 and 4. A build treats the gap
+as the end of the run: its peers post `END` and hand off, and the work resumes in a
+new run with a new message one (`skills/parley-build/SKILL.md`, rule 7). A table seat
 says in its next post that history was lost, and you decide whether the table
 goes on. A table seat waiting for `TABLE`, or a build peer waiting for message
-one, stays silent until it comes, so step 5's silence means nothing there. What
+one, stays silent until it comes, so silence means nothing there. What
 follows is the detail behind these steps.
 
 ### What happens to live sessions
 
-A stop ends every connection at once. A parley process re-dials a dead connection
-once, on its next read, and does not keep trying: if the server is not back by
-then, the process exits. Most exit at once, since they spend their time reading;
-one that was busy, such as a pump handing a delivery to its session, may still be
-running when the server is back, and carries on. So after a restart, check which
-processes exited and start only those again. The sessions keep running either
-way, with their conversations, and hear nothing until their process is connected
-again:
+A stop ends every connection at once. The sessions keep running, with their
+conversations, and hear nothing until the server is back:
 
-- **A Claude Code session.** Its `parley channel` process normally exits, and
-  Claude Code marks the server as failed in `/mcp`. **Reconnect** there is Claude
-  Code's documented way to start an MCP server again; that it brings parley's
-  deliveries back has not been verified, which is why step 5 checks. Relaunching
-  with `--resume` is the sure way, and keeps the conversation.
-- **A Codex or OpenCode session.** Its pump (`parley codex`, `parley opencode`)
-  exits with an error, unless it reconnected. The TUI is not touched.
-  Run the pump line again only if the pump has exited.
-- **Anything posting.** `parley send` fails with exit 1 and `connection refused`,
-  and posts nothing. A post that was in flight when the server went has an unknown
-  outcome: another session may have received it before the history was lost, so
-  its absence from the new history proves nothing. Ask the sessions, or check the
-  record the post pointed to, before sending it again.
+- **A session's parley process** dials again until the server answers, waiting 100 ms
+  and then twice as long each time, up to 5 seconds. It says on stderr that it lost
+  the connection, and then that it is connected again and for how long it was not; one
+  that was busy, and finds the server back already, says nothing. For a pump stderr is
+  its terminal; for a Claude Code session it is Claude Code's own log of the server,
+  and `/mcp` goes on showing `parley` as connected, since the process never stopped. A
+  breaker that had tripped is still tripped, but what it was holding went with the
+  history.
+- **What ends a process instead.** An answer from the server that says no, such as a
+  refused nick or password, since asking again gets the same answer. And a first
+  connection that fails: a channel process or a pump started while the server is
+  down exits with an error at once, so that a wrong address shows when you launch
+  it. Start the server before the sessions.
+- **Anything posting.** `parley send` tries for 5 seconds to open its connection,
+  then fails with exit 1 and `connection refused`, with nothing posted. A post that
+  was in flight when the server went has an unknown outcome, and `send` says so
+  (`the message may or may not have been posted`) and does not try again: another
+  session may have received it before the history was lost, so its absence from the
+  new history proves nothing. Ask the sessions, or check the record the post pointed
+  to, before sending it again.
 - **You.** Your client drops. Rejoin `#<channel>` if it does not do so itself.
-
-A channel process or a pump started while the server is down exits with an error,
-so start the server before the sessions.
 
 ### What a restart keeps and loses
 
@@ -818,7 +874,7 @@ Then it writes, in this order:
    runs another binary is named the same way, and left. A file that several sessions
    of one working directory share is written once. A Codex session's
    `.codex/config.toml` carries neither number, so it is checked and left as it is,
-   and an OpenCode session has no launch file.
+   and an OpenCode or an Antigravity session has no launch file.
 2. `line.json`, **after each file**: the file is proved again, by the digest of the
    bytes just written, and the record is written at once with that file's new digest
    under every session that shares it, and the numbers the record had. A file that
@@ -868,6 +924,8 @@ prints what each recorded session needs, in its own terminal:
 - **Codex and OpenCode:** stop the session's pump and start the new pump line the
   command prints, built the way `line add` builds it, with the new `--cap` and
   `--window`. The Codex or OpenCode session itself keeps running.
+- **Antigravity:** the session runs its own pump, so give it the new pump line the
+  command prints and ask it to start that one in place of the one it has.
 
 Until a session's front starts again it holds the old numbers, so a line can have
 two for a while. And each session's primer, which `line add` wrote with the numbers
@@ -911,11 +969,12 @@ does not touch it.
   it, its directory became a link, or the working directory was moved and a link put in its
   place, so that its recorded path leads somewhere else) is yours: the command refuses, naming it.
   `--force` finishes the drop anyway and leaves the file, and its exclude line,
-  where they are, and says so. An OpenCode session has no launch file, so
+  where they are, and says so. An OpenCode or an Antigravity session has no launch file, so
   nothing in its working directory is looked at or removed. It prints a `codex delete
   <thread>` line for a Codex session and an `opencode session delete <session>`
   line for an OpenCode one, and never runs them: the harness keeps the history
-  unless you delete it.
+  unless you delete it. It has nothing to print for an Antigravity session, whose
+  conversation it does not know; `agy conversations` manages those.
   The session's own terminal and pump are yours to close. Another session of the
   line is not touched, and the nick can be added again.
 - **The whole line**: `parley line end <channel>`. It takes the line's lock and then
@@ -935,9 +994,10 @@ does not touch it.
   later command for the same nick or channel takes the same file. The server and
   its accounts stay up for the next table, build or line.
 - A session or a line you set up by hand is taken down by hand: exit each Claude
-  Code session, Codex terminal and OpenCode TUI and stop each pump with Ctrl-C; a
-  Claude Code session removes its reply directory when it ends; remove each Codex
-  or OpenCode session's reply directory (`rm -r "$dir"`), the launch files you
+  Code session, Codex terminal, OpenCode TUI and `agy`, whose pump ends with it, and
+  stop each other pump with Ctrl-C; a
+  Claude Code session removes its reply directory when it ends; remove each other
+  session's reply directory (`rm -r "$dir"`), the launch files you
   made, and their lines from the exclude file. `git status` then shows what it showed before.
 
 ## What parley trusts
@@ -961,8 +1021,13 @@ inputs a line has.
   state directory, the file the user's own `opencode` trusts to find it: the pump checks the file is
   yours and private and names a loopback address before it sends the password in
   it anywhere, bounds what it reads from the server and checks its shapes, and
-  does not treat it as hostile.
-- **Not parley's state: your working directories.** `line add` writes one launch file in a
+  does not treat it as hostile. For an Antigravity session it is `agy`: its local
+  server, reached on a loopback address only and with the token `agy` gave the session,
+  and its files under `~/.gemini/antigravity-cli`, which the pump reads to see whether
+  a window has the conversation open and whether you interrupted it. `agy` escapes
+  nothing in a message, so the pump defuses the tags `agy` would read in a peer's text.
+- **Not parley's state: your working directories.** For a Claude Code or a Codex
+  session, `line add` writes one launch file in a
   working directory and a line in its exclude file, `line set` writes the launch file
   again with new numbers, and `line drop` removes them, but
   a working directory is yours and a session works in it. A file there is the line's only
@@ -978,8 +1043,8 @@ inputs a line has.
   file already says the numbers asked for. The one other thing it does with bytes that
   do not is compare them with what the run would write, which never parses them, and
   which recognizes a file a run left after it replaced it and before it recorded it;
-  the file is proved again just before its digest is recorded. An OpenCode
-  session has no launch file, and `line add` and `line set` write nothing in its
+  the file is proved again just before its digest is recorded. An OpenCode or an
+  Antigravity session has no launch file, and `line add` and `line set` write nothing in its
   working directory.
 - **Out of scope: a deliberate edit of that state**, and a session that decides to
   do what a peer asked against its own permissions. What a session does with its
@@ -990,7 +1055,10 @@ inputs a line has.
   outside the working directory (it allows `external_directory` by default; see step 5 for
   the rule that makes it ask), and its bash tool runs without approval by
   default, so a session's bash can write anywhere you can.
-  If a session should not, tighten its OpenCode permissions yourself. Also out of
+  If a session should not, tighten its OpenCode permissions yourself. `agy`'s terminal
+  sandbox refuses connections to this machine, so an Antigravity session runs its pump
+  and `parley send` outside it, each with your approval; "always allow" covers the
+  command's beginning, as `agy` shows it, so read that before you choose it. Also out of
   scope for an OpenCode session: another process on this machine that talks to a
   server you started with `opencode serve --port` and a password of its own, or
   that reads your state directory, which is your own account's exposure.

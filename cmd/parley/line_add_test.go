@@ -70,7 +70,7 @@ func TestLineAddRefusesBeforeAnyChange(t *testing.T) {
 		{"no harness", "--harness is required", func(t *testing.T, b *lineBench, co string) env {
 			return env{args: []string{"line", "add", "demo", "--nick", "plan", "--workdir", co, "--state-dir", b.base}}
 		}},
-		{"an unknown harness", "the harnesses are claude, codex and opencode", func(t *testing.T, b *lineBench, co string) env {
+		{"an unknown harness", "the harnesses are claude, codex, opencode and antigravity", func(t *testing.T, b *lineBench, co string) env {
 			return env{args: b.ladd("demo", "plan", "gemini", co)}
 		}},
 		{"an OpenCode model that is not provider/model", "provider/model", func(t *testing.T, b *lineBench, co string) env {

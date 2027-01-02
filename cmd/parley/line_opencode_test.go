@@ -604,7 +604,7 @@ func TestLineNewOpenCodeBin(t *testing.T) {
 	if got := b.record(t, "demo").OpenCodeBin; got != b.db.opencode {
 		t.Errorf("opencode_bin = %q, want the resolved %q", got, b.db.opencode)
 	}
-	lineWith(t, res.stdout, "--harness <claude|codex|opencode>")
+	lineWith(t, res.stdout, "--harness <claude|codex|opencode|antigravity>")
 	for _, c := range []struct {
 		name string
 		args []string

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/colinsurprenant/parley/internal/state"
 )
@@ -45,11 +46,14 @@ func excludeFileOf(ctx context.Context, workdir string) (path, note string) {
 		return "", fmt.Sprintf("no exclude line added: git said something else than a top directory and an exclude file for %s", workdir)
 	}
 	if resolveExisting(lines[0]) != resolveExisting(workdir) {
-		return "", fmt.Sprintf("no exclude line added: %s is inside the git repository at %s and is not its top directory, where the anchored line would not match", workdir, lines[0])
+		return "", fmt.Sprintf("no exclude line added: %s is inside the git repository at %s and is not its top directory, where the anchored line would not match", workdir, printable(lines[0]))
 	}
 	path = lines[1]
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(workdir, path)
+	}
+	if hasControl(path) || !utf8.ValidString(path) {
+		return "", fmt.Sprintf("no exclude line added: the exclude file of the repository %s is in is %q, and a path that holds a control character or is not valid UTF-8 is not recorded", workdir, path)
 	}
 	return filepath.Clean(path), ""
 }
@@ -63,16 +67,17 @@ func excludeFileOf(ctx context.Context, workdir string) (path, note string) {
 func defaultWorkdir(ctx context.Context) (string, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
-		return "", cfgErrf("--workdir is not given and the current directory cannot be found (%v): pass --workdir <absolute dir>", err)
+		return "", cfgErrf("--workdir is not given and the current directory cannot be found (%s): pass --workdir <absolute dir>", printable(err.Error()))
 	}
+	shown := printable(cwd)
 	args := append(append([]string(nil), wtGitFlags...), "rev-parse", "--show-toplevel")
 	out, _, err := runGit(ctx, cwd, gitEnv(), args, args[len(wtGitFlags):])
 	if err != nil {
-		return "", cfgErrf("--workdir is not given, and the current directory %s is not the top of a git repository (%s): pass --workdir <absolute dir>", cwd, firstLine(err.Error()))
+		return "", cfgErrf("--workdir is not given, and the current directory %s is not the top of a git repository (%s): pass --workdir <absolute dir>", shown, printable(err.Error()))
 	}
 	top := strings.TrimSuffix(out, "\n")
 	if top == "" {
-		return "", cfgErrf("--workdir is not given, and git named no top directory for the current directory %s: pass --workdir <absolute dir>", cwd)
+		return "", cfgErrf("--workdir is not given, and git named no top directory for the current directory %s: pass --workdir <absolute dir>", shown)
 	}
 	// os.Getwd can hand back $PWD as the shell spelled it, ".." after a link
 	// included, so the directory is resolved as spelled, the way planLineAdd
@@ -80,10 +85,10 @@ func defaultWorkdir(ctx context.Context) (string, error) {
 	// rather than from where it leads.
 	resolved, err := filepath.EvalSymlinks(cwd)
 	if err != nil {
-		return "", cfgErrf("--workdir is not given, and the current directory %s cannot be resolved (%v): pass --workdir <absolute dir>", cwd, err)
+		return "", cfgErrf("--workdir is not given, and the current directory %s cannot be resolved (%s): pass --workdir <absolute dir>", shown, printable(err.Error()))
 	}
 	if resolveExisting(top) != resolved {
-		return "", cfgErrf("--workdir is not given, and the current directory %s is inside the git repository at %s and is not its top directory: pass --workdir <absolute dir>", cwd, top)
+		return "", cfgErrf("--workdir is not given, and the current directory %s is inside the git repository at %s and is not its top directory: pass --workdir <absolute dir>", shown, printable(top))
 	}
 	return cwd, nil
 }
@@ -320,9 +325,9 @@ func excludeLineStillNeeded(ctx context.Context, workdir, excludeFile, line stri
 		path := filepath.Join(root, filepath.FromSlash(rel))
 		switch _, err := os.Lstat(path); {
 		case err == nil:
-			return true, "a file at " + path + " is kept out of git status by it"
+			return true, "a file at " + printable(path) + " is kept out of git status by it"
 		case !errors.Is(err, fs.ErrNotExist):
-			return true, fmt.Sprintf("the worktree %s cannot be looked at (%v), so nothing shows the line is not needed", root, err)
+			return true, fmt.Sprintf("the worktree %s cannot be looked at (%s), so nothing shows the line is not needed", printable(root), printable(err.Error()))
 		}
 	}
 	return false, ""

@@ -129,12 +129,12 @@ func worktreeAdminDir(common, wt string) (string, error) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return "", fmt.Errorf("%s has no linked worktrees, so none is %s", common, wt)
+			return "", fmt.Errorf("%s has no linked worktrees, so none is %s", printable(common), wt)
 		}
-		return "", fmt.Errorf("look in %s: %w", dir, err)
+		return "", fmt.Errorf("look in %s: %s", printable(dir), printable(err.Error()))
 	}
 	if len(ents) > adminDirsMax {
-		return "", fmt.Errorf("%s holds more than %d entries", dir, adminDirsMax)
+		return "", fmt.Errorf("%s holds more than %d entries", printable(dir), adminDirsMax)
 	}
 	var found []string
 	for _, e := range ents {
@@ -148,11 +148,11 @@ func worktreeAdminDir(common, wt string) (string, error) {
 	}
 	switch len(found) {
 	case 0:
-		return "", fmt.Errorf("none of the linked worktrees under %s is %s", dir, wt)
+		return "", fmt.Errorf("none of the linked worktrees under %s is %s", printable(dir), wt)
 	case 1:
 		return found[0], nil
 	}
-	return "", fmt.Errorf("%d linked worktrees under %s claim to be %s", len(found), dir, wt)
+	return "", fmt.Errorf("%d linked worktrees under %s claim to be %s", len(found), printable(dir), wt)
 }
 
 // tableWorktreeDirs is the three places git needs for a table's worktree, from

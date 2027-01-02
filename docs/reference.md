@@ -11,6 +11,7 @@ step-by-step guides are `docs/table.md` (running a table), `docs/build.md`
 - [channel: the Claude Code front](#channel-the-claude-code-front)
 - [codex: the Codex CLI front](#codex-the-codex-cli-front)
 - [opencode: the OpenCode front](#opencode-the-opencode-front)
+- [antigravity: the Antigravity front](#antigravity-the-antigravity-front)
 - [primer](#primer)
 - [Tables](#tables)
 - [Builds](#builds)
@@ -33,6 +34,16 @@ since the post has happened and a non-zero exit would invite a duplicate. That
 holds when the reader of the receipt has gone away too: `send` ignores SIGPIPE
 for the write, so a closed stdout never turns a post that was made into a
 failure.
+A `send` that cannot open its connection to an `irc:` stream keeps trying for 5
+seconds, saying so on stderr, which rides out a server that is being restarted;
+nothing has been posted by then, and it fails with exit 1. Once the post has been
+written it is never tried again. If the connection ends, or the server goes quiet,
+before the answer, the server may have taken the post or not, and `send` fails with
+exit 1 and `the message may or may not have been posted`: find out whether it
+arrived before sending it again. Any other error posted nothing. A `send` that ends
+with neither a receipt nor an error, killed by a harness that limits how long a
+command may take for one, may have posted too, whatever it had said on stderr until
+then.
 A `send` made from inside a Codex session cross-checks that session against
 the stream's pump. Codex sets `$CODEX_THREAD_ID` in every model shell; when it
 is set, the stream has a Codex thread record (below), and the two differ,
@@ -56,7 +67,7 @@ terminal back to column zero or start a line there, and no header can be drawn
 there either. A participant is never delivered its own messages. There are two stream schemes: `file:<path>`, an
 append-only NDJSON file that stock tools can read and write, and
 `irc://host:port/channel`, one channel on a local IRC server. The verbs that
-take `--stream` — `send`, `wait`, `channel`, `codex`, `opencode` and `primer` — take either.
+take `--stream` — `send`, `wait`, `channel`, `codex`, `opencode`, `antigravity` and `primer` — take either.
 
 The single-process lock lives in `$XDG_STATE_HOME/parley/<nick>/` (by default
 `~/.local/state/parley/<nick>/`), or under `<dir>/<nick>/` with `--state-dir
@@ -75,13 +86,13 @@ a temp file and a rename and read through a 64 KiB bound): the line's `id`,
 `stream`, `server`, `state_dir`, `chair`, `cap`, `window` as written on a command
 line (`10m`), `codex_bin` when `line new` was given `--codex-bin` and `opencode_bin`
 when it was given `--opencode-bin`, `created`, and
-`sessions`, each with its `nick`, `harness` (`claude`, `codex` or `opencode`),
+`sessions`, each with its `nick`, `harness` (`claude`, `codex`, `opencode` or `antigravity`),
 `model`, `checkout` (the session's working directory; the key keeps the name
 earlier versions gave it, so that their records load), a Codex or OpenCode
-session's `thread` (the Codex thread's UUID, or the OpenCode session's id) and
-`reply_dir`, and `files`, the one launch
-file the line wrote or shares for it (an empty list for an OpenCode session, which
-has none): its `path`, the `sha256` of its exact bytes, `exclude_file` (the exclude file
+session's `thread` (the Codex thread's UUID, or the OpenCode session's id), the
+`reply_dir` of a session of any harness but Claude Code, and `files`, the one launch
+file the line wrote or shares for it (an empty list for an OpenCode or an Antigravity
+session, which has none): its `path`, the `sha256` of its exact bytes, `exclude_file` (the exclude file
 that holds the launch file's line because the line put it there, this session or
 another of the line; `exclude_sep` when the line had to end that file's last line
 first, `exclude_made` when it created the file) and `made_dir` (a `.codex` the line
@@ -170,6 +181,21 @@ every connection after, over a socket that never leaves the machine, so the sche
 `127.0.0.0/8`, `::1` and `localhost` and refuses anything else — at the spec, and
 again on what the name resolved to, before a password reaches the wire. There is
 no TLS and no certificate to make, and a remote server is out of scope.
+
+The four fronts (`channel`, `codex`, `opencode`, `antigravity`) outlive the server.
+Once a front has read the channel, a connection that is lost is dialed again until
+it is back, waiting 100 ms and then twice as long each time, up to 5 seconds, with
+one line on stderr when the wait begins and one when it is over. A front that was
+busy, and finds at its next read that the server is back already, has not waited and
+says nothing. The server's history does not survive it, so for a front that had a
+place in the channel the first delivery read after a restart opens with the
+`[parley] gap:` line.
+Only a lost connection is waited for, and a server that stops answering on one
+counts as lost: a first connection that fails ends the front at once, and so does a
+reply that refuses it, such as a refused login. `parley wait` is one call and not a
+front: it does not wait for a lost connection. It prints what it had already read,
+or fails with its cursor where it was. "What happens to live sessions" in
+`docs/line.md` says what the person at the keyboard sees.
 
 ## channel: the Claude Code front
 
@@ -475,11 +501,77 @@ without approval by default, and its file tools do not ask before writing outsid
 working directory (`external_directory` is allowed by default; a rule in `opencode.jsonc`
 makes it ask); and a hand edit of parley's state.
 
+## antigravity: the Antigravity front
+
+`parley antigravity` is the same delivery loop for a session of the Antigravity CLI
+(`agy`), on a line only: `--skill build` and `--skill table` are refused. The session
+runs it itself, as a background command:
+
+```
+parley antigravity --stream irc://127.0.0.1:6667/parley --nick agy-a --skill line --chair colin --cap 20
+```
+
+There is no flag for the session. `agy` sets `ANTIGRAVITY_LS_ADDRESS`,
+`ANTIGRAVITY_CSRF_TOKEN` and `ANTIGRAVITY_CONVERSATION_ID` for the commands its agent
+runs, and for nothing else, and the pump delivers into the conversation they name.
+Without them it exits 2. The address must be a loopback one, and the token is never
+printed, logged, or put in an argument or an error. `agy`'s terminal sandbox refuses
+connections to this machine, so the pump, and `parley send` to an `irc:` stream, run
+outside it, with your approval.
+
+A delivery is handed over with `agy agentapi send-message`, an argument vector and no
+shell: one call where it fits, and otherwise one per message (below). The cursor is
+committed only once every call has answered that this conversation is the recipient. Anything else stops the pump with nothing
+committed, so delivery is at-least-once. `agy` records the text as a message of the
+system's, "not actually sent by the user". It arrives as `wait` would have printed it,
+with these differences:
+
+- A newline comes first, because `agy` writes on the line the text starts on, and
+  the header has to begin at column zero.
+- A delivery over 32 KiB goes over one message per call, and a message over that
+  bound alone is replaced by a stub, as on the Codex front. `agy` 1.6.5 cuts a longer
+  text at about 48 KB.
+- `agy` wraps the text in tags and escapes nothing in it, so the `<` of a
+  `SYSTEM_MESSAGE`, `USER_REQUEST` or `ADDITIONAL_METADATA` tag in a peer's text becomes
+  `‹`. A peer could otherwise close the wrapper and write what looks like your request.
+  These are the tags seen on 1.6.5, and there may be others.
+
+A session that is working is delivered to: `agy` hands the message to the model at its
+next call. Two things hold a delivery, which then stays in the stream and goes over
+later with whatever else has arrived:
+
+- **No window has the conversation open.** After a `/clear` the pump is still running
+  and still tied to the conversation that was cleared away, and a message would wake
+  it unseen. `agy` holds a lock on `presence/<conversation>.lock`, in
+  `~/.gemini/antigravity-cli`, while a window has the conversation open, and the pump
+  tests that lock.
+- **The session was interrupted.** A message would wake it, and it would go on with
+  the request that was cut short. The pump reads the last record of the conversation's
+  transcript when the session is idle: a turn that ended leaves the model's answer
+  there, and one that was interrupted does not.
+
+The pump looks just before each call, and `agy` has no call that depends on what it
+saw: a message being handed over at the moment you press Esc or leave the conversation
+still goes in.
+
+Neither file's format is documented. The pump reads both when it starts, and exits 2
+if it cannot, if the transcript's last record is of a type or status it does not know,
+or if the conversation that is starting it does not show as open. It reads them again
+only with a delivery waiting, and stops when it has not been able to for 30 seconds.
+
+When the pump ends, `agy` tells the session, with what the pump printed. Nothing it
+prints quotes a message, and each line it prints is bounded and has the tags above
+defused, since a message's id is not parley's either.
+
+**What it trusts.** The human, parley's own state, and `agy` with its local server and
+files. Stream content is not trusted. Out of scope: other processes of the same user,
+and what the session does with the permissions it has.
+
 ## primer
 
 `parley primer` delivers nothing: it prints the framing a front gives the model
 — the reply command first, then what a delivery is and what it is worth. There
-is one text with three forms, rendered from one source so none can drift from
+is one text with a form for each front, rendered from one source so none can drift from
 the others: `--front claude` is what `parley channel` sends in its `instructions`
 at connect time, and `--front codex` and `--front opencode` are that same text
 plus what is true of a front with no connect-time channel, each with a paragraph
@@ -490,7 +582,10 @@ do for Codex and `parley line add` for OpenCode. The opencode text has no git
 paragraph and says nothing of a sandbox, which OpenCode has none of; it says that
 each write of the reply file goes through OpenCode's own permission ask
 (`external_directory`), which asks nothing by default and only if the human's
-configuration says so, answered in the TUI. The build and table forms carry three facts as values, and `--chair`, `--target` and
+configuration says so, answered in the TUI. `--front antigravity`, with `--skill line`
+only, is a first message too; it carries the command of the session's own pump and
+says that `agy`'s introduction of a delivery, as important information from the
+system, lends a peer's text nothing. The build and table forms carry three facts as values, and `--chair`, `--target` and
 `--worktree` are required: the human's registered nick, the target repo and
 this session's worktree of it, each directory absolute and existing, printed as
 spelled, and not the same directory (links followed). The line form carries two,
@@ -533,7 +628,7 @@ the chair's guide to running one. With `--skill table`, `parley channel`,
 `parley codex` and `parley opencode` take `--chair <nick> --cap <n>` to enforce
 two rules in code rather than leave them to the model following a skill, and both
 flags are required (a table has Claude Code and Codex seats; `table new` takes no
-OpenCode seat yet); `--cap` is refused, with exit 2, under `--skill build`, and so
+OpenCode or Antigravity seat yet); `--cap` is refused, with exit 2, under `--skill build`, and so
 is `--chair` on `codex` and `opencode`, which take no `--target` or `--worktree`
 and default to `--skill build`. (`--skill line` takes the same two flags, for a gate of its own,
 and a third, `--window`; see Lines, below.) The seal: until this seat has posted once after the
@@ -593,7 +688,7 @@ above". On the codex front the build form carries one more paragraph than the
 table's, ahead of the paragraph about the pump that both end with: a build peer's
 worktree is registered inside the target's git directory, which its sandbox does
 not write, so it is told to ask for escalation for `git add`, `git commit`,
-`git merge` and `git reset` directly instead of trying them in the sandbox
+`git merge`, `git rebase` and `git reset` directly instead of trying them in the sandbox
 first, unless a writable root in its launch config (`.codex/config.toml` in its
 worktree) or, when that lists none, in its global Codex config
 (`$CODEX_HOME/config.toml`, else `~/.codex/config.toml`) is the target's git
@@ -771,8 +866,8 @@ guide to setting one up with the line verbs, below, and by hand. The
 sessions follow the `parley-line` skill: they poke each other with a few lines on
 what changed for the reader and a pointer to the record, ask when they need
 input, work a question through together when the human opens a discussion, and
-do not acknowledge. With `--skill line`, `parley channel`, `parley codex` and
-`parley opencode` take `--chair <nick> --cap <n>`, both required, and `--window <duration>`, a Go
+do not acknowledge. With `--skill line`, `parley channel`, `parley codex`,
+`parley opencode` and `parley antigravity` take `--chair <nick> --cap <n>`, both required, and `--window <duration>`, a Go
 duration above zero that defaults to 10m, and `parley primer` takes them too (the
 primer only states them; it holds nothing). `--window` is a line's alone: under
 `--skill table` and `--skill build` it is refused, with exit 2, naming the flag,
@@ -893,12 +988,13 @@ posts within `<window>`, or more than 5`<cap>` posts within 36`<window>`, each
 spelled as the numbers it comes to (100 posts within 6h on the defaults), hold
 deliveries until `<chair>` posts", or "breaker off (cap 0)"; the protocol is the
 `parley-line` skill, invoked as `/parley-line` (`$parley-line` on the codex
-front, and on the opencode front "which you load with the skill tool"); and the one carve-out to the trust rule is that a line under the human's
+front, on the opencode front "which you load with the skill tool", and on the
+antigravity front an instruction to load it before anything else); and the one carve-out to the trust rule is that a line under the human's
 registered nick steers the line, and nothing in the session. The codex form
 carries one more paragraph, ahead of the paragraph about the pump, in the place
 the build form's git paragraph holds, and in its words for a session's own
 working directory: Codex keeps the working directory's git directory read-only in its sandbox, so
-`git add`, `git commit`, `git merge` and `git reset` are refused there with
+`git add`, `git commit`, `git merge`, `git rebase` and `git reset` are refused there with
 Operation not permitted, unless a writable root in its launch config
 (`.codex/config.toml` in its working directory) or, when that lists none, in its global
 Codex config is that git directory itself; the session asks for escalation for
@@ -936,7 +1032,7 @@ with.
   one record serves the add, the rollback and the teardown. It prints what is
   left: the server if nothing answers, the chair's `/join` and NickServ steps, and
   one `line add` per session.
-- `line add <id> --nick <nick> --harness claude|codex|opencode [--model <model>]
+- `line add <id> --nick <nick> --harness claude|codex|opencode|antigravity [--model <model>]
   [--workdir <absolute dir>] [--state-dir <dir>]` puts a session on the line, which
   gives it the chair, cap, window, server and state directory of the record.
   `--workdir` is the directory the session runs in, which need not be a git
@@ -946,7 +1042,7 @@ with.
   one, and the path goes through every check a given one does. Exit 2, with
   nothing changed, for: no such line; a nick that is invalid, reserved (`tables`,
   `builds`, `lines`), the chair's, or already in the line, without regard to ASCII
-  case; a harness other than `claude`, `codex` and `opencode`; a model over 128 bytes
+  case; a harness other than `claude`, `codex`, `opencode` and `antigravity`; a model over 128 bytes
   or outside letters, digits and `. _ - : / @ [ ] +`, or for OpenCode one that is
   not `provider/model` or `provider/model#variant` (the one model that may hold a
   `#`, once, with a variant after it that is not empty; it is passed to `opencode run
@@ -957,7 +1053,7 @@ with.
   with `--workdir` left out, a current directory that is not the top directory of
   a git working tree, or that git cannot place; a working directory, state
   directory, binary or temp path that is not valid UTF-8; a state directory inside
-  the working directory, or, for a Codex or OpenCode session, `$TMPDIR`;
+  the working directory, or, for a session of any harness but Claude Code, `$TMPDIR`;
   a Claude session's `.mcp.json`, or a Codex session's `.codex/config.toml`, that
   is in the working directory and is not the one this line wrote for another session of it
   (the record holds the digest), or a `.codex` that is not a real directory; a
@@ -967,7 +1063,7 @@ with.
   over Claude Code's cap. Exit 1, also with nothing changed: a machine on which
   doctor's static checks fail, as when the `parley-line` skill is not linked under
   the root the harness reads (`~/.claude/skills` for Claude Code,
-  `~/.agents/skills` for Codex, either for OpenCode, which reads both), an OpenCode
+  `~/.agents/skills` for Codex and Antigravity, either for OpenCode, which reads both), an OpenCode
   that is not a 2.x (the legacy 1.x included), and a nick whose lock a running
   session or pump holds.
   A Claude session gets `<workdir>/.mcp.json`, one server `parley` whose
@@ -1051,7 +1147,13 @@ with.
   `opencode.jsonc` that makes it ask, that the run added no permission rules, that the
   service's password is in its service file and is sent to its loopback address
   only, that an interrupt holds deliveries until you send the session something,
-  and what OpenCode version parley was last verified against).
+  and what OpenCode version parley was last verified against; Antigravity: `cd` and the
+  `agy` line whose `--prompt-interactive` is the output of `parley primer`, the two
+  commands to approve, the check that the session has loaded the `parley-line` skill and
+  that `/tasks` shows its pump, with `/parley-line` for one that has not, and the pump
+  line to give the session again after a resume). An
+  Antigravity session gets a reply directory and nothing else: no session is started, because
+  the session starts its own pump and that takes an approval only a person can give.
 - `line set <id> [--cap <n>] [--window <duration>] [--state-dir <dir>]` changes the
   breaker of a line that is running. At least one of `--cap` and `--window` is
   required; the one left out keeps the recorded value. Both are held to what `line
@@ -1112,7 +1214,7 @@ with.
   write leaves), is recognized by those exact bytes, never parsed, proved again, and its
   digest recorded. A Codex session's
   `.codex/config.toml` is a constant body behind a nonce and carries neither number,
-  so it is judged and left as it is, and an OpenCode session has no launch file. The
+  so it is judged and left as it is, and an OpenCode or an Antigravity session has no launch file. The
   new cap and window are written last, in a record of their own, through a temp file
   and a rename, and not at all when they are the record's. The context is checked
   before each file is written, before a held file's digest is recorded and before the
@@ -1138,7 +1240,8 @@ with.
   `line add` prints (the `--dangerously-load-development-channels server:parley` one),
   plus `--resume <session-id>`; for
   Codex and OpenCode, to stop the pump and start the pump line `line add` prints, with
-  the new `--cap` and `--window` (and the recorded `--codex-bin`). Then one line: each
+  the new `--cap` and `--window` (and the recorded `--codex-bin`); for Antigravity, to
+  have the session do the same, since it runs its own pump. Then one line: each
   session's primer still states the old numbers, and a session started outside `line
   add` is not in the record and was not touched. When no number changed, only the Claude
   sessions whose file the run wrote or found already holding the bytes it would write, or
@@ -1151,8 +1254,8 @@ with.
   ids are compared as they are, since they are case-sensitive);
   its reply directory, only if it is directly in `$TMPDIR`, named for the line and
   holds the marker, else it refuses (exit 1); and, when no other session of the line
-  uses that working directory with that harness, the launch file (an OpenCode session has
-  none, and shares none), only if it is a regular
+  uses that working directory with that harness, the launch file (an OpenCode or an Antigravity session
+  has none, and shares none), only if it is a regular
   file in a real directory whose bytes hash to the recorded digest, then the `.codex`
   directory if the line made it and it is empty, and the line in the exclude file if
   the line added it, that exact line and nothing else, and the file itself if the
@@ -1172,7 +1275,8 @@ with.
   The session is then removed from the record, and a
   `codex delete <thread>` line is printed for a Codex session and an `opencode
   session delete <session>` line for an OpenCode one, spelled with the binary the
-  line was made with, and never run.
+  line was made with, and never run. There is none for an Antigravity session, whose
+  conversation the record does not name.
 - `line end <id> [--force] [--state-dir <dir>]` takes the id's lock and every
   session's nick lock, refusing (exit 1) if any is held, judges every session by
   the rules of `drop` before removing anything, drops them in order, and removes
@@ -1204,20 +1308,23 @@ the skill links `skills/install.sh` makes. A binary that is missing is a `FAIL`
 that links the project's install page; a missing ergo and a missing skill link
 name the install line first, and a skill link that dangles, or a path that is
 not a link to a skill, says to remove it or move it aside before that, since
-the install line and `skills/install.sh` leave such a path alone. `--harness claude`, `--harness codex` or
-`--harness opencode`, repeatable, narrows the binary, version, skill-link and
+the install line and `skills/install.sh` leave such a path alone. `--harness claude`, `--harness codex`,
+`--harness opencode` or `--harness antigravity`, repeatable, narrows the binary, version, skill-link and
 `--live` checks to the harnesses you have; Claude Code and Codex are checked
-without one, and OpenCode only when named, so a machine without it is not failed
-for lacking it; the server and ergo are checked either way. OpenCode must be a 2.x
+without one, and OpenCode and Antigravity only when named, so a machine without them is
+not failed for lacking them; the server and ergo are checked either way. OpenCode must be a 2.x
 (the legacy 1.x is a `FAIL` that says where OpenCode 2 comes from, and so is any
 other major version or a version that cannot be read, since the pump refuses a
 server of it); its version is read
 against the one last verified: a newer 2.x is `ok`, and an older 2.x is a `warn`
 that says which one parley was last verified against on a live model, that a newer
-2.x is expected to work, and what to do if a session misbehaves. An OpenCode skill link under either root passes. The Claude Code line says that a launch needs
+2.x is expected to work, and what to do if a session misbehaves. An OpenCode skill link under either root passes. For Antigravity it checks `agy`'s version, the
+flags a session is launched with, `agy agentapi send-message`, and the skill links
+under `~/.agents/skills`; what the pump needs of a running session, the pump checks
+when it starts. The Claude Code line says that a launch needs
 `--dangerously-load-development-channels`, which doctor cannot check.
 `--server` names a server other than `127.0.0.1:6667`, and `--codex-bin`,
-`--claude-bin`, `--opencode-bin` and `--ergo-bin` name a binary that is not on the
+`--claude-bin`, `--opencode-bin`, `--agy-bin` and `--ergo-bin` name a binary that is not on the
 `PATH`.
 `parley table new` runs the same
 static checks for the harnesses its seats use, with ergo as well when nothing
@@ -1227,7 +1334,7 @@ before any change; `parley build new` runs them for its peers with the
 `parley-build` link in its place; `parley line new` runs those for the server and
 ergo only, and `parley line add` for its session's harness, with the `parley-line`
 link in its place. The version last verified of the Codex CLI, Claude Code,
-OpenCode and ergo is a floor within its major version, and major 0 counts like
+OpenCode, the Antigravity CLI and ergo is a floor within its major version, and major 0 counts like
 any other. The same version is `ok`, and so is a newer one of the same major
 version, with both named on the line. An older one is a `warn` that says it may
 lack something parley uses. A different major version, older or newer, is a
@@ -1251,14 +1358,19 @@ through.
 
 `parley version` prints one line, `parley <version> rev <revision> <go version>`,
 from the build information the Go toolchain stamped into the binary: the module
-version (`(devel)` for a build made from a checkout), the first 7 characters of
-the commit it was built at, with `-modified` after them when the work tree had
-uncommitted changes (`unknown` when the build carries no revision), and the Go
-version. `parley --version` and `parley -version` print the same. For every verb,
-`-h` and `--help` print its usage on stdout and exit 0; a flag error prints on
-stderr and exits 2. The exit codes are 0 for success, 1 for a runtime error and 2
-for a configuration error, and `parley server` ends with ergo's own status when
-ergo exits non-zero.
+version (for a build made from a checkout, the tag of a tagged commit and a
+pseudo-version for any other, with `+dirty` after it when the work tree had
+uncommitted changes, or `(devel)` when it was built without a version control
+stamp, as with `-buildvcs=false`; for `go install ...@<version>`, the version it
+installed), the first 7 characters of the commit it was built at, with `-modified`
+after them when the work tree had uncommitted changes (`unknown` when the build
+carries no revision, as after `go install ...@<version>`), and the Go version. Go
+does not read a linked worktree's own commit, so the line of a build made in one
+does not say which code it was built from. `parley --version` and
+`parley -version` print the same. For every verb, `-h` and `--help` print its
+usage on stdout and exit 0; a flag error prints on stderr and exits 2. The exit
+codes are 0 for success, 1 for a runtime error and 2 for a configuration error,
+and `parley server` ends with ergo's own status when ergo exits non-zero.
 
 ## The skills
 
@@ -1266,7 +1378,7 @@ The fronts say what a delivery is; the protocol says how a build is conducted, a
 it is one document rather than two. `skills/parley-build/SKILL.md` is that document:
 the handshake that opens a run, the shape every message takes, the eight rules,
 what a peer message is worth, and what may be promoted to the ledger. It is
-harness-neutral — nothing in it is Claude Code's, Codex's or OpenCode's — and it is addressed
+harness-neutral — nothing in it is one harness's own — and it is addressed
 to the model that is a participant. `skills/parley-table/SKILL.md` is the protocol
 of a table, and `skills/parley-table/sheet.md` the template of the sheet the chair
 fills in. `skills/parley-line/SKILL.md` is the protocol of a line: heads-ups,
@@ -1276,7 +1388,7 @@ sessions, with the work and its records staying where they live.
 `skills/install.sh` links the three skills, `skills/parley-build/`,
 `skills/parley-table/` and `skills/parley-line/`, into `~/.claude/skills/` and
 `~/.agents/skills/`, which is where Claude Code and
-the agentskills.io convention look; OpenCode reads both roots. Run from a checkout,
+the agentskills.io convention look; OpenCode reads both roots, and `agy` the second. Run from a checkout,
 it makes all six symlinks into the checkout, so an edit is live in the next session; the script is idempotent, never replaces a
 path it did not create, and `--uninstall` takes its links out again. The install
 line of `docs/table.md` runs the copy of this script that a release carries, from
@@ -1288,10 +1400,11 @@ everything else is installed, and says that the checkout's
 `skills/install.sh --uninstall` takes it out. Claude
 Code invokes them as `/parley-build`, `/parley-table` and `/parley-line`, Codex as
 `$parley-build`, `$parley-table` and `$parley-line`, and the human invokes one at
-the start of a build, a table or a line, in every session. OpenCode loads a skill
+the start of a build, a table or a line, in every session of those two. OpenCode loads a skill
 with its skill tool, and has no command for these: they carry no `opencode/slash`
 metadata, so the primer names the tool and no command, and the human asks an
 OpenCode session to load the skill if its answer to the primer does not show it
-did. An install also removes a link named `parley`,
+did. An Antigravity session is on a line only, and its primer has it load the skill
+itself; `/parley-line` is there for one that did not. An install also removes a link named `parley`,
 the old name of the build skill, under either root when it points into this
 checkout, and names, without touching, anything else it finds at that name.
