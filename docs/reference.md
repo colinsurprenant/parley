@@ -267,7 +267,9 @@ drains nothing. That holds for a CLI session and for a chat the Desktop app has
 not loaded; for the second there is `--wake-desktop`, below. The reply path stays
 `parley send --body-file <path>`, run by the model from its own shell. Nothing is
 printed on stdout; the log is on stderr, each line with the local date and time in
-front, such as `2026-11-17 13:28:04 - parley codex: delivering 1 message(s), …`.
+front, such as `2026-11-17 13:28:04 - parley codex: delivering 1 message(s), …`. An
+error that ends the pump, or keeps it from starting, is printed last and has no time;
+for a pump that was running, the line before it says when it stopped.
 
 ```
 parley codex --stream file:./chat.ndjson --nick codex-a --thread <session-uuid>
@@ -323,7 +325,8 @@ and no other part. The pump never rewrites, re-prefixes, wraps or splits
 it. It takes the same single-process lock and keeps the same per-stream cursor as
 `wait`. A pump for a nick with no cursor starts from the channel's backlog: its first
 delivery is what the channel already held. Nothing is printed on stdout; the log is
-on stderr, each line with the local date and time in front.
+on stderr, each line with the local date and time in front, but for an error that
+ends the pump or keeps it from starting, as for `parley codex`.
 
 ```
 parley opencode --stream file:./chat.ndjson --nick oc-a --session <ses_id>

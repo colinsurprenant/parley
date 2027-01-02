@@ -1008,8 +1008,9 @@ func gateOptions(fs *flag.FlagSet, skill primer.Skill, chair string, capN int, w
 		return []stream.Option{stream.WithTable(chair, capN)}, nil
 	case primer.SkillLine:
 		// A trip is told to the chair by a notice that is best-effort and costs
-		// the front nothing when it fails, so stderr, which the harness keeps
-		// beside the front's other logs, is where a person learns it was not sent.
+		// the front nothing when it fails, so a failed one is said on stderr. The
+		// pumps put their own log in its place; only channel is left with this one,
+		// and Claude Code does not keep it (verbLog).
 		return []stream.Option{stream.WithLine(chair, capN, window), stream.WithNoticeLog(os.Stderr)}, nil
 	}
 	return nil, nil
@@ -1947,17 +1948,20 @@ func verbLog(w io.Writer, verb string) func(format string, a ...any) {
 	}
 }
 
-// stampedLog puts the local date and time in front of each entry written to w. It
-// is the log of the pumps a person runs in a terminal and reads hours later. One
-// Write is one entry, which is how fmt's Fprint functions call it, and it stays
-// one Write on w, so entries of two goroutines do not mix.
+// stampedLog writes each entry to w as one line, with the local date and time in
+// front. It is the log of the pumps a person runs in a terminal and reads hours
+// later. One Write is one entry, which is how fmt's Fprint functions call it, and it
+// stays one Write on w, so entries of two goroutines do not mix. An entry can hold a
+// message id, a server's words or another program's diagnostic, so it is made plain:
+// no control character reaches the terminal, and none starts a line with no time.
 type stampedLog struct {
 	w   io.Writer
 	now func() time.Time
 }
 
 func (l stampedLog) Write(p []byte) (int, error) {
-	if _, err := l.w.Write(append([]byte(l.now().Format("2006-01-02 15:04:05 - ")), p...)); err != nil {
+	line := l.now().Format("2006-01-02 15:04:05 - ") + codex.PlainLine(string(p)) + "\n"
+	if _, err := io.WriteString(l.w, line); err != nil {
 		return 0, err
 	}
 	return len(p), nil

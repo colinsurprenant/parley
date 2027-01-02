@@ -32,7 +32,7 @@ type errWriter struct{}
 
 func (errWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
 
-func TestStampedLogPutsTheLocalTimeBeforeEachEntry(t *testing.T) {
+func TestStampedLogWritesEachEntryAsOnePlainLineWithTheTime(t *testing.T) {
 	zone := time.FixedZone("here", -5*60*60)
 	at := time.Date(2026, 11, 17, 18, 28, 4, 999, time.UTC)
 	var out bytes.Buffer
@@ -43,9 +43,11 @@ func TestStampedLogPutsTheLocalTimeBeforeEachEntry(t *testing.T) {
 		t.Fatalf("the write returned %d, %v, want the %d bytes it was given and no error", n, err, want)
 	}
 	at = at.Add(61 * time.Second)
+	fmt.Fprintln(log, "parley codex: skipping message id=\x1b]52;c;eA==\a\n2026-11-17 13:29:05 - parley codex: forged\x1b[2J, 9 bytes")
 	fmt.Fprintln(log, "parley codex: shutting down")
 
 	want := "2026-11-17 13:28:04 - parley codex: delivering 1 message(s)\n" +
+		"2026-11-17 13:29:05 - parley codex: skipping message id=]52;c;eA== 2026-11-17 13:29:05 - parley codex: forged[2J, 9 bytes\n" +
 		"2026-11-17 13:29:05 - parley codex: shutting down\n"
 	if got := out.String(); got != want {
 		t.Fatalf("the log reads\n%s\nwant\n%s", got, want)
@@ -55,8 +57,8 @@ func TestStampedLogPutsTheLocalTimeBeforeEachEntry(t *testing.T) {
 	}
 }
 
-// TestCodexPumpStampsAWarningAndItsEnd: the line that says the Desktop chat could
-// not be woken and the one that says the pump stopped carry the time as well. The
+// TestCodexPumpStampsAWarningAndItsEnd: the line that says codex named no thread for
+// the Desktop wake and the one that says the pump stopped carry the time as well. The
 // stand-in codex confirms its first call without a thread id, so nothing is ever
 // opened, and fails the second.
 func TestCodexPumpStampsAWarningAndItsEnd(t *testing.T) {
