@@ -680,10 +680,10 @@ read the channel again and find it gone. Ask before anything is sent again.
 
 ### Getting the lines going again
 
-Parley does not reconnect by itself yet: after a stop, most sessions' connections
-to the channel have to be brought back by hand, though a pump that was busy
-handing over a delivery can reconnect on its own. The sessions keep their
-conversations meanwhile, so nothing has to start over. Once the server is back:
+The sessions reconnect by themselves. Each one's parley process (the channel
+server of a Claude Code session, the pump of any other) keeps trying the address
+it had, waiting at most 5 seconds between tries, for as long as the server is away,
+and carries on once it is back. Once the server has stopped:
 
 1. **Start the server again** the way you started it the first time, in a
    terminal that stays open: `parley server`, with the same `--listen`,
@@ -693,73 +693,71 @@ conversations meanwhile, so nothing has to start over. Once the server is back:
    first.
 2. **Rejoin `#<channel>`** from your client as `<chair>`, if it did not do so
    itself. Your nick is still registered.
-3. **Each Claude Code session.** Run `/mcp` in it. If `parley` shows as failed,
-   pick **Reconnect**. If that does not bring deliveries back (step 5 tells you),
-   relaunch the session from its working directory with its launch line from "Per
-   line" (`PARLEY_NICK=<nick> claude --dangerously-load-development-channels
-   server:parley`, with `--model` if you gave one) plus `--resume`, picking its
-   conversation, or `--resume <session-id>`, then type `/parley-line`. Relaunch it
-   between tasks, since exiting stops whatever it has running, its subagents
-   included.
-4. **Each Codex or OpenCode session.** Look at its pump's terminal. A pump that
-   exited printed an error and is back at the prompt: run its pump line again
-   (the `parley codex` or `parley opencode` command from "Per line"; the shell's
-   history has it). A pump still running has either reconnected or is waiting on
-   its session, so leave it; step 5 tells you which. An Antigravity session is told
-   when its pump exits and starts it once more by itself; if that was too early, tell
-   it to start its pump again.
-5. **Post in the channel,** for example: `all: the server restarted; reply once you
+3. **Post in the channel,** for example: `all: the server restarted; reply once you
    have this, and say what you were waiting on`. A session answers at its next
-   step boundary, so give a busy one time. If one has not answered once it is idle,
-   look at it before relaunching anything: a Codex, OpenCode or Antigravity session may be
-   waiting on you, for an approval or a question in its TUI, and an OpenCode or an
-   Antigravity session you interrupted holds its deliveries until you send it something. One
-   that is idle with nothing waiting on you is still disconnected: go back to step
-   3 or 4 for it.
-6. **Do not resend blindly.** A post that was on its way when the server stopped
+   step boundary, so give a busy one time. Its delivery may open with a line that
+   says history was missed, which is right: the history went with the server.
+4. **Do not resend blindly.** A post that was on its way when the server stopped
    may already have been read and acted on. Ask the sessions what they missed, and
    let them say, before anything is sent again.
 
-These steps are for a line. A table or a build on the same server reconnects its
-sessions the same way, with the launch lines its `new` verb printed and its own
-skill in step 3 (`/parley-table` or `/parley-build`), but what comes after
-follows its own protocol, not steps 5 and 6. A build treats the gap as the end of
-the run: its peers post `END` and hand off, and the work resumes in a new run
-with a new message one (`skills/parley-build/SKILL.md`, rule 7). A table seat
+If a session has not answered once it is idle, look at it before relaunching
+anything: a Codex, OpenCode or Antigravity session may be waiting on you, for an
+approval or a question in its TUI, and an OpenCode or an Antigravity session you
+interrupted holds its deliveries until you send it something. One that is idle with
+nothing waiting on you has lost its parley process. That happens to a process that
+was started while the server was down, to one the server refused, and to one
+started by parley v0.7.0 or earlier, which did not reconnect. Bring it back by hand:
+
+- **A Claude Code session.** Relaunch it from its working directory with its launch
+  line from "Per line" (`PARLEY_NICK=<nick> claude
+  --dangerously-load-development-channels server:parley`, with `--model` if you gave
+  one) plus `--resume`, picking its conversation, or `--resume <session-id>`, then
+  type `/parley-line`. Relaunch it between tasks, since exiting stops whatever it has
+  running, its subagents included.
+- **A Codex or OpenCode session.** Look at its pump's terminal. A pump that exited
+  printed an error and is back at the prompt: run its pump line again (the `parley
+  codex` or `parley opencode` command from "Per line"; the shell's history has it).
+- **An Antigravity session** is told when its pump exits and starts it once more by
+  itself; if that was too early, tell it to start its pump again.
+
+These steps are for a line. The sessions of a table or a build on the same server
+reconnect the same way, and are brought back by hand with the launch lines their
+`new` verb printed and their own skill (`/parley-table` or `/parley-build`), but
+what comes after follows its own protocol, not steps 3 and 4. A build treats the gap
+as the end of the run: its peers post `END` and hand off, and the work resumes in a
+new run with a new message one (`skills/parley-build/SKILL.md`, rule 7). A table seat
 says in its next post that history was lost, and you decide whether the table
 goes on. A table seat waiting for `TABLE`, or a build peer waiting for message
-one, stays silent until it comes, so step 5's silence means nothing there. What
+one, stays silent until it comes, so silence means nothing there. What
 follows is the detail behind these steps.
 
 ### What happens to live sessions
 
-A stop ends every connection at once. A parley process re-dials a dead connection
-once, on its next read, and does not keep trying: if the server is not back by
-then, the process exits. Most exit at once, since they spend their time reading;
-one that was busy, such as a pump handing a delivery to its session, may still be
-running when the server is back, and carries on. So after a restart, check which
-processes exited and start only those again. The sessions keep running either
-way, with their conversations, and hear nothing until their process is connected
-again:
+A stop ends every connection at once. The sessions keep running, with their
+conversations, and hear nothing until the server is back:
 
-- **A Claude Code session.** Its `parley channel` process normally exits, and
-  Claude Code marks the server as failed in `/mcp`. **Reconnect** there is Claude
-  Code's documented way to start an MCP server again; that it brings parley's
-  deliveries back has not been verified, which is why step 5 checks. Relaunching
-  with `--resume` is the sure way, and keeps the conversation.
-- **A Codex or OpenCode session.** Its pump (`parley codex`, `parley opencode`)
-  exits with an error, unless it reconnected. The TUI is not touched.
-  Run the pump line again only if the pump has exited. An Antigravity session's pump
-  (`parley antigravity`) exits the same way, and the session is told.
-- **Anything posting.** `parley send` fails with exit 1 and `connection refused`,
-  and posts nothing. A post that was in flight when the server went has an unknown
-  outcome: another session may have received it before the history was lost, so
-  its absence from the new history proves nothing. Ask the sessions, or check the
-  record the post pointed to, before sending it again.
+- **A session's parley process** dials again until the server answers, waiting 100 ms
+  and then twice as long each time, up to 5 seconds. It says on stderr that it lost
+  the connection, and then that it is connected again and for how long it was not; one
+  that was busy, and finds the server back already, says nothing. For a pump stderr is
+  its terminal; for a Claude Code session it is Claude Code's own log of the server,
+  and `/mcp` goes on showing `parley` as connected, since the process never stopped. A
+  breaker that had tripped is still tripped, but what it was holding went with the
+  history.
+- **What ends a process instead.** An answer from the server that says no, such as a
+  refused nick or password, since asking again gets the same answer. And a first
+  connection that fails: a channel process or a pump started while the server is
+  down exits with an error at once, so that a wrong address shows when you launch
+  it. Start the server before the sessions.
+- **Anything posting.** `parley send` tries for 5 seconds to open its connection,
+  then fails with exit 1 and `connection refused`, with nothing posted. A post that
+  was in flight when the server went has an unknown outcome, and `send` says so
+  (`the message may or may not have been posted`) and does not try again: another
+  session may have received it before the history was lost, so its absence from the
+  new history proves nothing. Ask the sessions, or check the record the post pointed
+  to, before sending it again.
 - **You.** Your client drops. Rejoin `#<channel>` if it does not do so itself.
-
-A channel process or a pump started while the server is down exits with an error,
-so start the server before the sessions.
 
 ### What a restart keeps and loses
 

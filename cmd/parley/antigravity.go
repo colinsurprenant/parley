@@ -14,6 +14,7 @@ import (
 	"github.com/colinsurprenant/parley/internal/primer"
 	"github.com/colinsurprenant/parley/internal/state"
 	"github.com/colinsurprenant/parley/internal/stream"
+	"github.com/colinsurprenant/parley/internal/stream/irc"
 )
 
 // cmdAntigravity is runAntigravity with its error made safe to print. agy puts what
@@ -115,7 +116,9 @@ func runAntigravity(args []string) error {
 		return &configError{err: err}
 	}
 
-	s, canonical, err := openStream(*spec, *nick, *stateDir)
+	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(func(format string, a ...any) {
+		fmt.Fprintln(os.Stderr, antigravity.Diagnostic("parley antigravity: "+fmt.Sprintf(format, a...)))
+	}))
 	if err != nil {
 		return err
 	}

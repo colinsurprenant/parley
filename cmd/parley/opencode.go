@@ -12,6 +12,7 @@ import (
 	"github.com/colinsurprenant/parley/internal/primer"
 	"github.com/colinsurprenant/parley/internal/state"
 	"github.com/colinsurprenant/parley/internal/stream"
+	"github.com/colinsurprenant/parley/internal/stream/irc"
 )
 
 // The variables OpenCode's own CLI reads for the password of a server started
@@ -124,7 +125,7 @@ func cmdOpencode(args []string) error {
 		return err
 	}
 
-	s, canonical, err := openStream(*spec, *nick, *stateDir)
+	s, canonical, err := openStream(*spec, *nick, *stateDir, irc.KeepConnected(stderrLog("opencode")))
 	if err != nil {
 		return err
 	}

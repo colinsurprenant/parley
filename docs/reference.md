@@ -34,6 +34,16 @@ since the post has happened and a non-zero exit would invite a duplicate. That
 holds when the reader of the receipt has gone away too: `send` ignores SIGPIPE
 for the write, so a closed stdout never turns a post that was made into a
 failure.
+A `send` that cannot open its connection to an `irc:` stream keeps trying for 5
+seconds, saying so on stderr, which rides out a server that is being restarted;
+nothing has been posted by then, and it fails with exit 1. Once the post has been
+written it is never tried again. If the connection ends, or the server goes quiet,
+before the answer, the server may have taken the post or not, and `send` fails with
+exit 1 and `the message may or may not have been posted`: find out whether it
+arrived before sending it again. Any other error posted nothing. A `send` that ends
+with neither a receipt nor an error, killed by a harness that limits how long a
+command may take for one, may have posted too, whatever it had said on stderr until
+then.
 A `send` made from inside a Codex session cross-checks that session against
 the stream's pump. Codex sets `$CODEX_THREAD_ID` in every model shell; when it
 is set, the stream has a Codex thread record (below), and the two differ,
@@ -171,6 +181,21 @@ every connection after, over a socket that never leaves the machine, so the sche
 `127.0.0.0/8`, `::1` and `localhost` and refuses anything else — at the spec, and
 again on what the name resolved to, before a password reaches the wire. There is
 no TLS and no certificate to make, and a remote server is out of scope.
+
+The four fronts (`channel`, `codex`, `opencode`, `antigravity`) outlive the server.
+Once a front has read the channel, a connection that is lost is dialed again until
+it is back, waiting 100 ms and then twice as long each time, up to 5 seconds, with
+one line on stderr when the wait begins and one when it is over. A front that was
+busy, and finds at its next read that the server is back already, has not waited and
+says nothing. The server's history does not survive it, so for a front that had a
+place in the channel the first delivery read after a restart opens with the
+`[parley] gap:` line.
+Only a lost connection is waited for, and a server that stops answering on one
+counts as lost: a first connection that fails ends the front at once, and so does a
+reply that refuses it, such as a refused login. `parley wait` is one call and not a
+front: it does not wait for a lost connection. It prints what it had already read,
+or fails with its cursor where it was. "What happens to live sessions" in
+`docs/line.md` says what the person at the keyboard sees.
 
 ## channel: the Claude Code front
 
